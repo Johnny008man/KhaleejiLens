@@ -133,7 +133,7 @@ class HttpProviders(
     }
 
     /** Request bodies from fullest to most compatible, so a rejected knob costs a retry, not the answer. */
-    private fun geminiBodies(config: ProviderConfig, system: String, user: String): List<JsonObject> {
+    internal fun geminiBodies(config: ProviderConfig, system: String, user: String): List<JsonObject> {
         fun body(temperature: Boolean, jsonMode: Boolean, thinking: String?, inlineSystem: Boolean): JsonObject =
             buildJsonObject {
                 if (!inlineSystem) {
@@ -173,16 +173,18 @@ class HttpProviders(
         )
     }
 
-    private fun geminiStream(config: ProviderConfig, model: String, body: JsonObject, onDelta: (String) -> Unit): String {
-        val extract: (JsonObject) -> String? = { obj ->
-            obj["candidates"]?.jsonArray?.firstOrNull()?.jsonObject?.let { candidate ->
-                candidate["content"]?.jsonObject?.get("parts")?.jsonArray.orEmpty()
-                    .mapNotNull { it.jsonObject }
-                    .filter { it["thought"]?.jsonPrimitive?.booleanOrNull != true }
-                    .mapNotNull { it["text"]?.jsonPrimitive?.contentOrNull }
-                    .joinToString("")
-            }
+    /** Answer text from a Gemini SSE chunk, skipping reasoning parts. */
+    internal fun geminiAnswerText(obj: JsonObject): String? =
+        obj["candidates"]?.jsonArray?.firstOrNull()?.jsonObject?.let { candidate ->
+            candidate["content"]?.jsonObject?.get("parts")?.jsonArray.orEmpty()
+                .mapNotNull { it.jsonObject }
+                .filter { it["thought"]?.jsonPrimitive?.booleanOrNull != true }
+                .mapNotNull { it["text"]?.jsonPrimitive?.contentOrNull }
+                .joinToString("")
         }
+
+    private fun geminiStream(config: ProviderConfig, model: String, body: JsonObject, onDelta: (String) -> Unit): String {
+        val extract: (JsonObject) -> String? = ::geminiAnswerText
         var last: ProviderException? = null
         for (version in listOf("v1beta", "v1")) {
             val url = "${config.geminiBaseUrl}/$version/models/$model:streamGenerateContent?alt=sse"
