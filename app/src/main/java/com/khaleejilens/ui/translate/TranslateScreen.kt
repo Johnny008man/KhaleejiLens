@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.khaleejilens.ui.translate
 
 import androidx.compose.animation.AnimatedVisibility
@@ -12,7 +14,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +33,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -101,7 +108,9 @@ import com.khaleejilens.ui.components.TargetPickerSheet
 import com.khaleejilens.ui.components.TargetSelector
 import com.khaleejilens.ui.components.HairlineDivider
 import com.khaleejilens.ui.components.LensCard
+import com.khaleejilens.ui.components.ReadableWidth
 import com.khaleejilens.ui.components.SectionLabel
+import com.khaleejilens.ui.components.SourceSelector
 import com.khaleejilens.ui.components.pressable
 import com.khaleejilens.ui.theme.LensTheme
 import com.khaleejilens.ui.theme.arabicStyle
@@ -162,7 +171,9 @@ fun TranslateScreen(
         modifier = modifier
             .fillMaxSize()
             .background(palette.background)
-            .imePadding(),
+            .imePadding()
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = ReadableWidth),
         contentPadding = PaddingValues(bottom = 120.dp),
     ) {
         item {
@@ -174,36 +185,39 @@ fun TranslateScreen(
 
         item {
             Column(Modifier.padding(horizontal = 20.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "Translate from",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.textMuted,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Chip(
-                            label = "${state.settings.sourceLanguage.flag}  ${state.settings.sourceLanguage.label}",
-                            selected = false,
-                            onClick = { sourcePickerOpen = true },
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "Translate into",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.textMuted,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        TargetSelector(
-                            settings = state.settings,
-                            onClick = { pickerOpen = true },
-                        )
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val stacked = maxWidth < 420.dp
+                    if (stacked) {
+                        Column {
+                            SourceSelector(
+                                settings = state.settings,
+                                onClick = { sourcePickerOpen = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            TargetSelector(
+                                settings = state.settings,
+                                onClick = { pickerOpen = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
+                            SourceSelector(
+                                settings = state.settings,
+                                onClick = { sourcePickerOpen = true },
+                                modifier = Modifier.weight(0.38f),
+                            )
+                            TargetSelector(
+                                settings = state.settings,
+                                onClick = { pickerOpen = true },
+                                modifier = Modifier.weight(0.62f),
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -530,11 +544,10 @@ private fun InputCard(
         HairlineDivider()
 
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+            FlowRow(
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Gender.entries.forEach { gender ->
                     Chip(
@@ -543,12 +556,13 @@ private fun InputCard(
                         onClick = { onGender(gender) },
                     )
                 }
-                Box(
-                    Modifier
-                        .width(1.dp)
-                        .height(28.dp)
-                        .background(palette.border),
-                )
+            }
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Register.entries.forEach { register ->
                     Chip(
                         label = register.label,
@@ -664,16 +678,18 @@ private fun ResultCard(
                 .background(palette.accentSoft.copy(alpha = 0.55f))
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(dialect.flag, fontSize = 14.sp)
-            Spacer(Modifier.width(8.dp))
+            Text(dialect.flag, fontSize = 14.sp, maxLines = 1)
             Text(
                 "${dialect.labelEn} · ${dialect.region.labelEn}",
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.accentDeep,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.weight(1f))
             ConfidenceChip(result.confidence)
         }
 
@@ -693,12 +709,12 @@ private fun ResultCard(
         )
 
         if (options.size > 1) {
-            Row(
+            FlowRow(
                 Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 options.forEach { (value, label) ->
                     Chip(label = label, selected = mode == value, onClick = { mode = value })
@@ -752,7 +768,7 @@ private fun ConfidenceChip(confidence: String) {
     ) {
         Box(Modifier.size(5.dp).clip(CircleShape).background(tint))
         Spacer(Modifier.width(5.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = tint)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1, softWrap = false)
     }
 }
 

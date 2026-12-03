@@ -19,7 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.rounded.Accessibility
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
@@ -38,6 +42,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.ScreenShare
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -61,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +85,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.khaleejilens.BuildConfig
 import com.khaleejilens.data.glossary.Glossary
+import com.khaleejilens.data.provider.ProviderAccess
 import com.khaleejilens.data.provider.ProviderKind
 import com.khaleejilens.data.settings.ScreenScope
 import com.khaleejilens.data.settings.ThemeMode
@@ -90,6 +97,7 @@ import com.khaleejilens.ui.components.Chip
 import com.khaleejilens.ui.components.DialectSelector
 import com.khaleejilens.ui.components.HairlineDivider
 import com.khaleejilens.ui.components.LensCard
+import com.khaleejilens.ui.components.ReadableWidth
 import com.khaleejilens.ui.components.SectionLabel
 import com.khaleejilens.ui.components.pressable
 import com.khaleejilens.ui.theme.LensTheme
@@ -124,7 +132,9 @@ fun SettingsScreen(
 
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = modifier.fillMaxSize().background(palette.background),
+        modifier = modifier.fillMaxSize().background(palette.background)
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = ReadableWidth),
         contentPadding = PaddingValues(bottom = 120.dp),
     ) {
         item {
@@ -277,14 +287,51 @@ fun SettingsScreen(
                         }
                     }
                     val offered = (ui.models.ifEmpty { ui.settings.provider.starterModels })
-                    Column(
+                    val searchable = offered.size > 8
+                    var modelQuery by rememberSaveable(ui.settings.provider) { mutableStateOf("") }
+                    val shown = if (searchable) filterModels(offered, modelQuery) else offered
+                    if (searchable) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = modelQuery,
+                            onValueChange = { modelQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            placeholder = {
+                                Text(
+                                    "Search ${offered.size} models — e.g. claude, flash, gpt",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textMuted,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Search, null, tint = palette.textMuted, modifier = Modifier.size(18.dp))
+                            },
+                            trailingIcon = {
+                                if (modelQuery.isNotEmpty()) {
+                                    IconButton(onClick = { modelQuery = "" }) {
+                                        Icon(Icons.Rounded.Close, "Clear search", tint = palette.textMuted, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            textStyle = MaterialTheme.typography.bodyMedium,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = palette.accent,
+                                unfocusedBorderColor = palette.border,
+                                focusedContainerColor = palette.surfaceAlt,
+                                unfocusedContainerColor = palette.surfaceAlt,
+                            ),
+                        )
+                    }
+                    LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 300.dp)
-                            .verticalScroll(rememberScrollState()),
+                            .heightIn(max = 300.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        offered.forEach { id ->
+                        items(shown, key = { it }) { id ->
                             val active = id == ui.settings.model
                             Row(
                                 modifier = Modifier
@@ -298,16 +345,28 @@ fun SettingsScreen(
                                     id,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = if (active) palette.accent else palette.text,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
+                                if (id.endsWith(":free")) {
+                                    Spacer(Modifier.width(6.dp))
+                                    ProviderBadge(ProviderAccess.FREE)
+                                }
                                 if (active) Icon(Icons.Rounded.Check, null, tint = palette.accent, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
                     if (offered.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
+                        val trimmed = modelQuery.trim()
                         Text(
-                            if (offered.size == 1) "1 model" else "${offered.size} models — scroll the list to see them all",
+                            when {
+                                !searchable -> if (offered.size == 1) "1 model" else "${offered.size} models — scroll the list to see them all"
+                                trimmed.isEmpty() -> "${offered.size} models — type above to filter, or scroll"
+                                shown.isEmpty() -> "No model matches “$trimmed”"
+                                else -> "${shown.size} of ${offered.size} models match “$trimmed”"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.textMuted,
                         )
@@ -659,19 +718,24 @@ private fun ProviderRow(kind: ProviderKind, selected: Boolean, inVault: Boolean,
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                kind.label,
-                style = MaterialTheme.typography.titleSmall,
-                color = palette.text,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    kind.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.text,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(8.dp))
+                ProviderBadge(kind.access)
+            }
             Text(
                 when {
-                    inVault -> "key in vault · " + if (kind.requiresBaseUrl) "your endpoint" else kind.defaultModel
+                    inVault -> "key in vault · e.g. " + if (kind.requiresBaseUrl) "your endpoint" else kind.sampleTitle
                     kind.requiresBaseUrl -> "needs your endpoint"
-                    else -> kind.defaultModel
+                    else -> "e.g. " + kind.sampleTitle
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = if (inVault) palette.success else palette.textMuted,
@@ -684,6 +748,29 @@ private fun ProviderRow(kind: ProviderKind, selected: Boolean, inVault: Boolean,
             inVault -> Icon(Icons.Rounded.CheckCircle, null, tint = palette.success, modifier = Modifier.size(16.dp))
         }
     }
+}
+
+/** "Free" / "Free tier" / "Paid" pill beside a company, so cost is visible before adding a key. */
+@Composable
+private fun ProviderBadge(access: ProviderAccess) {
+    val palette = LensTheme.palette
+    val tint = when (access) {
+        ProviderAccess.FREE, ProviderAccess.FREE_TIER -> palette.success
+        ProviderAccess.PAID -> palette.textMuted
+        ProviderAccess.LOCAL -> palette.accent
+        ProviderAccess.BYO -> palette.warning
+    }
+    Text(
+        access.label,
+        style = MaterialTheme.typography.labelSmall,
+        color = tint,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .border(1.dp, tint.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
 }
 
 @Composable

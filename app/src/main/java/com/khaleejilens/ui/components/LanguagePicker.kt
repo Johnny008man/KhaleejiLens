@@ -86,6 +86,32 @@ fun TargetSelector(
             "Change",
             style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
             color = palette.accent,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+/** The "translate from" label and chip, laid out the same way as [TargetSelector]. */
+@Composable
+fun SourceSelector(
+    settings: AppSettings,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LensTheme.palette
+    Column(modifier) {
+        Text(
+            "Translate from",
+            style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+            color = palette.textMuted,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(4.dp))
+        Chip(
+            label = "${settings.sourceLanguage.flag}  ${settings.sourceLanguage.label}",
+            selected = false,
+            onClick = onClick,
         )
     }
 }

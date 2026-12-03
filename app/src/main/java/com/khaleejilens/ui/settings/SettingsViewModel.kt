@@ -47,6 +47,22 @@ data class SettingsUiState(
     val busy: Boolean = false,
 )
 
+/**
+ * Case- and punctuation-insensitive search for the model picker: every whitespace-separated
+ * token must appear somewhere in the model id, so "sonnet claude" finds
+ * "anthropic/claude-sonnet-4.5" and "gpt 4o" finds "gpt-4o-mini".
+ */
+internal fun filterModels(models: List<String>, query: String): List<String> {
+    val tokens = query.lowercase().split(Regex("\\s+"))
+        .map { token -> token.filter { it.isLetterOrDigit() } }
+        .filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return models
+    return models.filter { id ->
+        val haystack = id.lowercase().filter { it.isLetterOrDigit() }
+        tokens.all(haystack::contains)
+    }
+}
+
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsRepo: SettingsRepository,

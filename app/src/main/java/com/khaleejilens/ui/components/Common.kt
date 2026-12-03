@@ -276,3 +276,6 @@ fun AccentWash(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
         ),
     ) { content() }
 }
+
+/** Phone-first layout width: full width on a phone, centred and capped on a tablet. */
+val ReadableWidth = 680.dp

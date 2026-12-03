@@ -5,6 +5,15 @@ import kotlinx.serialization.Serializable
 /** How a provider is spoken to. Most vendors expose the OpenAI chat-completions schema. */
 enum class Wire { ANTHROPIC, GEMINI, OPENAI }
 
+/** What it costs to start with a company, shown as a badge beside its name in Settings. */
+enum class ProviderAccess(val label: String) {
+    FREE("Free"),
+    FREE_TIER("Free tier"),
+    PAID("Paid"),
+    LOCAL("Local"),
+    BYO("Your key"),
+}
+
 @Serializable
 enum class ProviderKind(
     val id: String,
@@ -249,6 +258,20 @@ enum class ProviderKind(
     );
 
     val starterModels: List<String> get() = (suggestedModels + defaultModel).distinct()
+
+    /** Whether a key can be used without adding billing first. */
+    val access: ProviderAccess
+        get() = when (this) {
+            GEMINI, OPENROUTER, GROQ, MISTRAL, CEREBRAS, ZHIPU, DASHSCOPE, SAMBANOVA,
+            NEBIUS, NVIDIA, GITHUB_MODELS, VERCEL_GATEWAY -> ProviderAccess.FREE_TIER
+            OLLAMA -> ProviderAccess.LOCAL
+            CUSTOM -> ProviderAccess.BYO
+            ANTHROPIC, OPENAI, DEEPSEEK, XAI, TOGETHER, FIREWORKS, MOONSHOT,
+            PERPLEXITY, HYPERBOLIC, AZURE -> ProviderAccess.PAID
+        }
+
+    /** An example model id shown beside the company, so the chosen model has a name on screen. */
+    val sampleTitle: String get() = suggestedModels.firstOrNull() ?: defaultModel
 
     val isOpenAiWire: Boolean get() = wire == Wire.OPENAI
 

@@ -1,5 +1,6 @@
 package com.khaleejilens.data.settings
 
+import com.khaleejilens.data.provider.ProviderAccess
 import com.khaleejilens.data.provider.ProviderKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -48,5 +49,25 @@ class ProviderProfilesTest {
             assertTrue(ProviderProfiles.keyName(kind) != "base_url")
             assertTrue(ProviderProfiles.keyName(kind) != "provider")
         }
+    }
+
+    @Test
+    fun everyCompanyShowsACostLabelAndASampleModel() {
+        ProviderKind.entries.forEach { kind ->
+            assertTrue("${kind.name} has no cost label", kind.access.label.isNotBlank())
+            assertTrue("${kind.name} has no sample model", kind.sampleTitle.isNotBlank())
+            assertTrue("${kind.name} sample is not one of its models", kind.sampleTitle in kind.starterModels)
+        }
+    }
+
+    @Test
+    fun freeTierCompaniesAreMarkedFreeAndPaidOnesAreNot() {
+        listOf("gemini", "openrouter", "groq", "cerebras", "github").forEach { id ->
+            assertEquals(id, ProviderAccess.FREE_TIER, ProviderKind.fromId(id).access)
+        }
+        listOf("anthropic", "openai", "xai").forEach { id ->
+            assertEquals(id, ProviderAccess.PAID, ProviderKind.fromId(id).access)
+        }
+        assertEquals(ProviderAccess.LOCAL, ProviderKind.OLLAMA.access)
     }
 }

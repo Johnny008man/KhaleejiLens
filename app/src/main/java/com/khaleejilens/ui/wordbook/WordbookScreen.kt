@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -65,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.khaleejilens.data.db.WordEntry
 import com.khaleejilens.ui.components.LensCard
+import com.khaleejilens.ui.components.ReadableWidth
 import com.khaleejilens.ui.components.SectionLabel
 import com.khaleejilens.ui.components.StatTile
 import com.khaleejilens.ui.components.pressable
@@ -106,7 +109,9 @@ fun WordbookScreen(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize().background(palette.background),
+        modifier = modifier.fillMaxSize().background(palette.background)
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = ReadableWidth),
         contentPadding = PaddingValues(bottom = 120.dp),
     ) {
         item {
