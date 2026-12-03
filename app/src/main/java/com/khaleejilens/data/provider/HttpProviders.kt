@@ -32,6 +32,11 @@ class HttpProviders(
     private val http = client
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    /** The (model, body) pair that last answered, per key and base URL: probing costs a round trip. */
+    private val geminiRoutes = java.util.concurrent.ConcurrentHashMap<String, GeminiRoute>()
+
+    private data class GeminiRoute(val model: String, val stage: Int)
+
     suspend fun complete(
         config: ProviderConfig,
         system: String,
@@ -74,27 +79,101 @@ class HttpProviders(
     }
 
     private fun gemini(config: ProviderConfig, system: String, user: String, onDelta: (String) -> Unit): String {
-        val body = buildJsonObject {
-            putJsonObject("systemInstruction") {
-                put("parts", buildJsonArray { add(buildJsonObject { put("text", system) }) })
-            }
-            put("contents", buildJsonArray {
-                add(buildJsonObject {
-                    put("role", "user")
-                    put("parts", buildJsonArray { add(buildJsonObject { put("text", user) }) })
-                })
-            })
-            putJsonObject("generationConfig") {
-                put("temperature", config.temperature)
-                put("maxOutputTokens", config.maxTokens)
-                put("responseMimeType", "application/json")
-                // 2.5 Flash thinks by default, and the reasoning is billed against maxOutputTokens,
-                // which leaves an empty or truncated answer on short translations. Flash accepts 0.
-                if (config.geminiModel.contains("flash") && !config.geminiModel.contains("pro")) {
-                    putJsonObject("thinkingConfig") { put("thinkingBudget", 0) }
+        // One unknown knob fails the whole request with a bare "invalid argument", and the
+        // families disagree: Gemini 3 rejects `temperature` and `thinkingBudget`, Gemma rejects
+        // `systemInstruction`. Each stage drops one, so one key works across model versions.
+        val bodies = geminiBodies(config, system, user)
+        val cacheKey = "${config.geminiBaseUrl}|${config.geminiModel}|${config.apiKey.hashCode()}"
+        val tried = LinkedHashSet<String>()
+        var emitted = false
+        val forward: (String) -> Unit = { emitted = true; onDelta(it) }
+
+        fun run(model: String, stage: Int): String {
+            val text = geminiStream(config, model, bodies[stage], forward)
+            geminiRoutes[cacheKey] = GeminiRoute(model, stage)
+            tried += model
+            return text
+        }
+
+        fun retryable(e: ProviderException) = !emitted && (e.statusCode == 400 || e.statusCode == 404)
+
+        var failure: ProviderException? = null
+        fun tryStages(model: String, stages: IntRange): String? {
+            for (stage in stages) {
+                try {
+                    return run(model, stage)
+                } catch (e: ProviderException) {
+                    if (!retryable(e)) throw e
+                    failure = e
                 }
             }
+            return null
         }
+
+        geminiRoutes[cacheKey]?.let { cached -> tryStages(cached.model, cached.stage..cached.stage)?.let { return it } }
+        tryStages(config.geminiModel, bodies.indices)?.let { return it }
+
+        // Google retires pinned ids and says so in the body: "update your code to use models/<id>".
+        val replacement = Regex("""models/([A-Za-z0-9._\-]+)""")
+            .findAll(failure?.message.orEmpty())
+            .mapNotNull { it.groupValues.getOrNull(1)?.substringBefore(":")?.trim() }
+            .firstOrNull { it.isNotBlank() && it != config.geminiModel }
+        val spare = geminiModels(config).filter { it != config.geminiModel && it != replacement }
+        if (replacement != null) tryStages(replacement, bodies.indices)?.let { return it }
+        // Last resort: a chat model this key demonstrably lists, with the most compatible body.
+        for (model in spare.take(2)) tryStages(model, bodies.lastIndex..bodies.lastIndex)?.let { return it }
+
+        val failed = failure ?: ProviderException("Gemini rejected the request.", 400)
+        val hint = if (spare.isEmpty()) {
+            if (tried.isNotEmpty()) " Tried ${tried.joinToString(", ")}." else ""
+        } else {
+            " Tried ${tried.joinToString(", ")}. This key can use: ${spare.take(6).joinToString(", ")}."
+        }
+        throw ProviderException("${failed.message}$hint", failed.statusCode)
+    }
+
+    /** Request bodies from fullest to most compatible, so a rejected knob costs a retry, not the answer. */
+    private fun geminiBodies(config: ProviderConfig, system: String, user: String): List<JsonObject> {
+        fun body(temperature: Boolean, jsonMode: Boolean, thinking: String?, inlineSystem: Boolean): JsonObject =
+            buildJsonObject {
+                if (!inlineSystem) {
+                    putJsonObject("systemInstruction") {
+                        put("parts", buildJsonArray { add(buildJsonObject { put("text", system) }) })
+                    }
+                }
+                put("contents", buildJsonArray {
+                    add(buildJsonObject {
+                        put("role", "user")
+                        put("parts", buildJsonArray {
+                            add(buildJsonObject { put("text", if (inlineSystem) "$system\n\n$user" else user) })
+                        })
+                    })
+                })
+                putJsonObject("generationConfig") {
+                    if (temperature) put("temperature", config.temperature)
+                    put("maxOutputTokens", config.maxTokens)
+                    if (jsonMode) put("responseMimeType", "application/json")
+                    // 2.5 Flash thinks by default and bills the reasoning against maxOutputTokens,
+                    // which leaves short translations empty. Flash accepts budget 0; Gemini 3 wants
+                    // a level instead and rejects the budget, which is what the later stages cover.
+                    when (thinking) {
+                        "budget" -> putJsonObject("thinkingConfig") { put("thinkingBudget", 0) }
+                        "level" -> putJsonObject("thinkingConfig") { put("thinkingLevel", "low") }
+                    }
+                }
+            }
+        val flash = config.geminiModel.contains("flash") && !config.geminiModel.contains("pro")
+        val budget = if (flash) "budget" else null
+        return listOf(
+            body(temperature = true, jsonMode = true, thinking = budget, inlineSystem = false),
+            body(temperature = false, jsonMode = true, thinking = budget, inlineSystem = false),
+            body(temperature = false, jsonMode = true, thinking = "level", inlineSystem = false),
+            body(temperature = false, jsonMode = true, thinking = null, inlineSystem = false),
+            body(temperature = false, jsonMode = false, thinking = null, inlineSystem = true),
+        )
+    }
+
+    private fun geminiStream(config: ProviderConfig, model: String, body: JsonObject, onDelta: (String) -> Unit): String {
         val extract: (JsonObject) -> String? = { obj ->
             obj["candidates"]?.jsonArray?.firstOrNull()?.jsonObject?.let { candidate ->
                 candidate["content"]?.jsonObject?.get("parts")?.jsonArray.orEmpty()
@@ -104,52 +183,23 @@ class HttpProviders(
                     .joinToString("")
             }
         }
-        var notFound: ProviderException? = null
-        fun attempt(model: String): String {
-            var last: ProviderException? = null
-            for (version in listOf("v1beta", "v1")) {
-                val url = "${config.geminiBaseUrl}/$version/models/$model:streamGenerateContent?alt=sse"
-                val request = Request.Builder()
-                    .url(url)
-                    .header("x-goog-api-key", config.apiKey)
-                    .header("accept", "text/event-stream")
-                    .post(body.toString().toRequestBody(JSON))
-                    .build()
-                try {
-                    return stream(request, extract)
-                } catch (e: ProviderException) {
-                    if (e.statusCode != 404) throw e
-                    last = e
-                }
-            }
-            throw last ?: ProviderException("Gemini returned 404 for v1beta and v1.", 404)
-        }
-        try {
-            return attempt(config.geminiModel).also { onDelta(it) }
-        } catch (e: ProviderException) {
-            notFound = e
-        }
-        // Google retires pinned ids and says so in the body: "update your code to use models/<id>".
-        val replacement = Regex("""models/([A-Za-z0-9._\-]+)""")
-            .findAll(notFound.message.orEmpty())
-            .mapNotNull { it.groupValues.getOrNull(1)?.substringBefore(":")?.trim() }
-            .firstOrNull { it.isNotBlank() && it != config.geminiModel }
-        if (replacement != null && replacement != config.geminiModel && replacement.isNotBlank()) {
+        var last: ProviderException? = null
+        for (version in listOf("v1beta", "v1")) {
+            val url = "${config.geminiBaseUrl}/$version/models/$model:streamGenerateContent?alt=sse"
+            val request = Request.Builder()
+                .url(url)
+                .header("x-goog-api-key", config.apiKey)
+                .header("accept", "text/event-stream")
+                .post(body.toString().toRequestBody(JSON))
+                .build()
             try {
-                val text = attempt(replacement)
-                onDelta(text)
-                return text
-            } catch (_: ProviderException) {
-                // Fall through to the model list below.
+                return stream(request, extract).also(onDelta)
+            } catch (e: ProviderException) {
+                if (e.statusCode != 404) throw e
+                last = e
             }
         }
-        val failed = notFound ?: ProviderException("Gemini returned 404 for v1beta and v1.", 404)
-        val available = geminiModels(config)
-        if (available.isEmpty()) throw failed
-        throw ProviderException(
-            "${failed.message} This key can use: ${available.take(6).joinToString(", ")}.",
-            404,
-        )
+        throw last ?: ProviderException("Gemini returned 404 for v1beta and v1.", 404)
     }
 
     /** Model ids for the model picker: live where the provider exposes a list, curated otherwise. */
@@ -216,6 +266,11 @@ class HttpProviders(
                             ?.any { it.jsonPrimitive.contentOrNull == "generateContent" } == true
                     }
                     .mapNotNull { it["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/") }
+                    // TTS, embedding and image models list generateContent but cannot answer a
+                    // chat prompt; picking one is the 400 the user sees. Keep the chat ones only.
+                    .filterNot { id ->
+                        listOf("tts", "embedding", "embed", "imagen", "veo", "aqa", "image").any { it in id }
+                    }
                     .distinct()
             }
         } catch (_: Exception) {
