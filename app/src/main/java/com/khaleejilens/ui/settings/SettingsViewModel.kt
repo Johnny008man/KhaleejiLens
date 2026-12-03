@@ -3,6 +3,9 @@ package com.khaleejilens.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.khaleejilens.data.glossary.Glossary
+import com.khaleejilens.data.provider.ModelCatalog
+import com.khaleejilens.data.provider.ModelCatalogParser
+import com.khaleejilens.data.provider.ModelEntry
 import com.khaleejilens.data.provider.ProviderConfig
 import com.khaleejilens.data.provider.ProviderException
 import com.khaleejilens.data.provider.ProviderKind
@@ -39,8 +42,12 @@ data class SettingsUiState(
     val baseUrlDraft: String = "",
     val keyStatus: String? = null,
     val test: ConnectionTest = ConnectionTest.Idle,
-    val models: List<String> = emptyList(),
+    val models: List<ModelEntry> = emptyList(),
     val loadingModels: Boolean = false,
+    /** What the saved key itself allows, named under the model list. */
+    val keySummary: String? = null,
+    /** False when the key cannot pay for a paid model; null when the provider does not say. */
+    val canSpend: Boolean? = null,
     val correctionCount: Int = 0,
     val historyCount: Int = 0,
     val message: String? = null,
@@ -59,6 +66,18 @@ internal fun filterModels(models: List<String>, query: String): List<String> {
     if (tokens.isEmpty()) return models
     return models.filter { id ->
         val haystack = id.lowercase().filter { it.isLetterOrDigit() }
+        tokens.all(haystack::contains)
+    }
+}
+
+/** The same search, keeping each row's Free/Paid badge with the id it belongs to. */
+internal fun filterModelEntries(entries: List<ModelEntry>, query: String): List<ModelEntry> {
+    val tokens = query.lowercase().split(Regex("\\s+"))
+        .map { token -> token.filter { it.isLetterOrDigit() } }
+        .filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return entries
+    return entries.filter { entry ->
+        val haystack = entry.id.lowercase().filter { it.isLetterOrDigit() }
         tokens.all(haystack::contains)
     }
 }
@@ -122,6 +141,8 @@ class SettingsViewModel @Inject constructor(
                     null
                 },
                 models = emptyList(),
+                keySummary = null,
+                canSpend = null,
                 test = ConnectionTest.Idle,
             )
         }
@@ -183,7 +204,9 @@ class SettingsViewModel @Inject constructor(
         if (key.isBlank() && !state.settings.provider.keyOptional) {
             _ui.update {
                 it.copy(
-                    models = it.settings.provider.starterModels,
+                    models = ModelCatalogParser.curated(it.settings.provider).entries,
+                    keySummary = null,
+                    canSpend = null,
                     message = "Showing suggested models. Save a key to load the exact list.",
                 )
             }
@@ -198,19 +221,24 @@ class SettingsViewModel @Inject constructor(
             maxTokens = 16,
             temperature = 0.1,
         )
-        val models = try {
-            providers.listModels(config)
+        val catalog = try {
+            providers.loadCatalog(config)
         } catch (e: Exception) {
-            emptyList()
+            ModelCatalog()
         }
         _ui.update {
+            val entries = catalog.entries.ifEmpty {
+                ModelCatalogParser.curated(it.settings.provider).entries
+            }
             it.copy(
                 loadingModels = false,
-                models = models.ifEmpty { it.settings.provider.starterModels },
-                message = if (models.isEmpty()) {
-                    "Could not list models for this key — showing suggested ones instead."
-                } else {
-                    "Found ${models.size} models for this key. Tap one to use it."
+                models = entries,
+                keySummary = catalog.key?.summary,
+                canSpend = catalog.key?.canSpend,
+                message = when {
+                    catalog.entries.isEmpty() -> "Could not list models for this key — showing suggested ones instead."
+                    catalog.freeCount > 0 -> "Found ${catalog.entries.size} models for this key — ${catalog.freeCount} free, ${catalog.paidCount} paid."
+                    else -> "Found ${catalog.entries.size} models for this key. Tap one to use it."
                 },
             )
         }

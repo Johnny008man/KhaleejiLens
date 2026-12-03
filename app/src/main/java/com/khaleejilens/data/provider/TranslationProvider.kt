@@ -295,6 +295,10 @@ data class ProviderConfig(
     /** Host of an Azure resource: it authenticates with an api-key header as well as a bearer token. */
     val isAzure: Boolean get() = kind == ProviderKind.AZURE || effectiveBaseUrl.contains(".openai.azure.com")
 
+    /** OpenRouter speaks the OpenAI schema but publishes per-model prices and the key's own limit. */
+    val isOpenRouter: Boolean
+        get() = kind == ProviderKind.OPENROUTER || effectiveBaseUrl.contains("openrouter.ai")
+
     /** The user still has to paste their own resource URL before this provider can work. */
     val needsEndpoint: Boolean get() = kind.requiresBaseUrl && baseUrl.isBlank()
 

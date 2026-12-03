@@ -211,6 +211,51 @@ class HttpProviders(
         Wire.OPENAI -> openAiModels(config)
     }
 
+    /**
+     * The same list, with what each model costs on this key. OpenRouter publishes per-model prices
+     * and the key's own limit, so those rows get a real Free/Paid pill; vendors that only list ids
+     * keep the company-level access badge.
+     */
+    internal fun loadCatalog(config: ProviderConfig): ModelCatalog = when (config.kind.wire) {
+        Wire.OPENAI -> when {
+            // Azure has no account-wide model list; the deployments live in the portal.
+            config.isAzure -> ModelCatalogParser.curated(config.kind)
+            config.isOpenRouter -> ModelCatalogParser.openRouter(
+                httpGet("${config.chatBaseUrl}/models", config.apiKey).orEmpty(),
+                httpGet("${config.chatBaseUrl}/key", config.apiKey),
+            )
+            else -> ModelCatalogParser.openAi(httpGet("${config.chatBaseUrl}/models", config.apiKey).orEmpty())
+        }
+        Wire.ANTHROPIC -> ModelCatalogParser.anthropic(
+            httpGet("${config.effectiveBaseUrl}/v1/models?limit=100", config.apiKey, anthropic = true).orEmpty(),
+        )
+        Wire.GEMINI -> ModelCatalogParser.gemini(
+            httpGet("${config.geminiBaseUrl}/v1beta/models?pageSize=1000", config.apiKey, gemini = true).orEmpty(),
+        )
+    }
+
+    private fun httpGet(url: String, apiKey: String, anthropic: Boolean = false, gemini: Boolean = false): String? = try {
+        val request = Request.Builder()
+            .url(url)
+            .apply {
+                when {
+                    anthropic -> {
+                        header("x-api-key", apiKey)
+                        header("anthropic-version", "2023-06-01")
+                    }
+                    gemini -> header("x-goog-api-key", apiKey)
+                    else -> header("authorization", "Bearer $apiKey")
+                }
+            }
+            .get()
+            .build()
+        http.newCall(request).execute().use { res ->
+            if (res.isSuccessful) res.body?.string() else null
+        }
+    } catch (_: Exception) {
+        null
+    }
+
     private fun anthropicModels(config: ProviderConfig): List<String> = try {
         val request = Request.Builder()
             .url("${config.effectiveBaseUrl}/v1/models?limit=100")
@@ -499,6 +544,10 @@ class ProviderRegistry(private val providers: HttpProviders) {
     /** Model ids the given key may call; used by the settings picker. */
     suspend fun listModels(config: ProviderConfig): List<String> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { providers.listModels(config) }
+
+    /** The model list plus what each model costs and what the key itself may spend. */
+    suspend fun loadCatalog(config: ProviderConfig): ModelCatalog =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { providers.loadCatalog(config) }
 
     suspend fun geminiModels(config: ProviderConfig): List<String> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { providers.geminiModels(config) }

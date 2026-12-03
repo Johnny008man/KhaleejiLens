@@ -85,8 +85,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.khaleejilens.BuildConfig
 import com.khaleejilens.data.glossary.Glossary
+import com.khaleejilens.data.provider.ModelBadge
+import com.khaleejilens.data.provider.ModelCatalogParser
 import com.khaleejilens.data.provider.ProviderAccess
 import com.khaleejilens.data.provider.ProviderKind
+import com.khaleejilens.data.provider.badgeFor
 import com.khaleejilens.data.settings.ScreenScope
 import com.khaleejilens.data.settings.ThemeMode
 import com.khaleejilens.domain.model.Dialect
@@ -251,7 +254,16 @@ fun SettingsScreen(
 
                 Spacer(Modifier.height(12.dp))
                 LensCard {
-                    Text("Model", style = MaterialTheme.typography.titleSmall, color = palette.text)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Model",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = palette.text,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val current = ui.models.badgeFor(ui.modelDraft.ifBlank { ui.settings.model })
+                        ModelBadgePill(current, canSpend = ui.canSpend)
+                    }
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = ui.modelDraft,
@@ -286,10 +298,20 @@ fun SettingsScreen(
                             Text("Refresh", color = palette.accent)
                         }
                     }
-                    val offered = (ui.models.ifEmpty { ui.settings.provider.starterModels })
+                    val offered = ui.models.ifEmpty {
+                        ModelCatalogParser.curated(ui.settings.provider).entries
+                    }
                     val searchable = offered.size > 8
                     var modelQuery by rememberSaveable(ui.settings.provider) { mutableStateOf("") }
-                    val shown = if (searchable) filterModels(offered, modelQuery) else offered
+                    val shown = if (searchable) filterModelEntries(offered, modelQuery) else offered
+                    ui.keySummary?.let { summary ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            summary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (ui.canSpend == false) palette.warning else palette.textMuted,
+                        )
+                    }
                     if (searchable) {
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
@@ -331,7 +353,8 @@ fun SettingsScreen(
                             .heightIn(max = 300.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        items(shown, key = { it }) { id ->
+                        items(shown, key = { it.id }) { entry ->
+                            val id = entry.id
                             val active = id == ui.settings.model
                             Row(
                                 modifier = Modifier
@@ -349,11 +372,11 @@ fun SettingsScreen(
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                if (id.endsWith(":free")) {
+                                ModelBadgePill(entry.badge, canSpend = ui.canSpend, compact = true)
+                                if (active) {
                                     Spacer(Modifier.width(6.dp))
-                                    ProviderBadge(ProviderAccess.FREE)
+                                    Icon(Icons.Rounded.Check, null, tint = palette.accent, modifier = Modifier.size(16.dp))
                                 }
-                                if (active) Icon(Icons.Rounded.Check, null, tint = palette.accent, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -370,6 +393,15 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.textMuted,
                         )
+                        val priced = offered.count { it.badge == ModelBadge.FREE || it.badge == ModelBadge.PAID }
+                        if (priced > 0) {
+                            Text(
+                                "Price badges come from ${ui.settings.provider.label}'s own model list for this key" +
+                                    if (ui.canSpend == false) " — this key has no credit, so Paid models will be refused." else ".",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textMuted,
+                            )
+                        }
                     }
                     if (ui.settings.provider != ProviderKind.ANTHROPIC) {
                         Spacer(Modifier.height(10.dp))
@@ -762,6 +794,33 @@ private fun ProviderBadge(access: ProviderAccess) {
     }
     Text(
         access.label,
+        style = MaterialTheme.typography.labelSmall,
+        color = tint,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .border(1.dp, tint.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+/**
+ * Free / Free tier / Paid pill for one model. A Paid row turns amber when the key's own limit says
+ * it cannot spend, so the picker shows what this key can actually call, not just list prices.
+ */
+@Composable
+private fun ModelBadgePill(badge: ModelBadge, canSpend: Boolean?, compact: Boolean = false) {
+    if (badge == ModelBadge.UNKNOWN) return
+    val palette = LensTheme.palette
+    val tint = when (badge) {
+        ModelBadge.FREE, ModelBadge.FREE_TIER -> palette.success
+        ModelBadge.PAID -> if (canSpend == false) palette.warning else palette.textMuted
+        ModelBadge.UNKNOWN -> palette.textMuted
+    }
+    Spacer(Modifier.width(if (compact) 6.dp else 8.dp))
+    Text(
+        badge.label,
         style = MaterialTheme.typography.labelSmall,
         color = tint,
         maxLines = 1,

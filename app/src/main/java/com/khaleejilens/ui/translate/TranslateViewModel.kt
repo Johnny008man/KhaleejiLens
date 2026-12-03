@@ -130,7 +130,7 @@ class TranslateViewModel @Inject constructor(
 
     fun dismissToast() = _state.update { it.copy(toast = null) }
 
-    fun translate() {
+    fun translate(manual: Boolean = false) {
         val snapshot = _state.value
         val text = snapshot.input.trim()
         if (text.isEmpty()) {
@@ -145,12 +145,7 @@ class TranslateViewModel @Inject constructor(
                 return@launch
             }
             _state.update { it.copy(isLoading = true, error = null, needsKey = false) }
-            val targetKey = settings.targetKey
             val glossaryId = settings.targetLanguage?.let { Dialect.MSA.id } ?: settings.targetDialect.id
-            val cached = translations.cached(text, targetKey)
-            if (cached != null && cached.sourceText == text) {
-                _state.update { it.copy(result = cached, isLoading = false) }
-            }
             val apiKey = settingsRepo.readKey(settings.provider)
             val config = settings.providerConfig(apiKey)
             val request = TranslationRequest(
@@ -170,7 +165,19 @@ class TranslateViewModel @Inject constructor(
                     corrections = translations.correctionsFor(glossaryId),
                     config = config,
                 )
-                _state.update { it.copy(result = result, isLoading = false, error = null) }
+                val notice = if (manual) {
+                    repeatNotice(snapshot.result?.primary, result.primary, result.elapsedMs)
+                } else {
+                    null
+                }
+                _state.update {
+                    it.copy(
+                        result = result,
+                        isLoading = false,
+                        error = null,
+                        toast = notice ?: it.toast,
+                    )
+                }
                 if (settings.speakOnTranslate) speak(result.primary)
                 if (settings.autoCopy) copyToClipboard(result.primary)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -245,7 +252,7 @@ class TranslateViewModel @Inject constructor(
         }
     }
 
-    fun retry() = translate()
+    fun retry() = translate(manual = true)
 
     private var speakImpl: ((String) -> Unit)? = null
     private var copyImpl: ((String) -> Unit)? = null
@@ -262,4 +269,14 @@ class TranslateViewModel @Inject constructor(
     private fun copyToClipboard(text: String) {
         copyImpl?.invoke(text)
     }
+}
+
+/**
+ * A press that returns the same wording still ran a fresh request; name how long it took so the
+ * result is visibly new instead of looking like nothing happened.
+ */
+internal fun repeatNotice(previous: String?, fresh: String, elapsedMs: Long): String? {
+    if (previous == null || previous != fresh) return null
+    val seconds = elapsedMs / 1000.0
+    return "Translated again in ${String.format(java.util.Locale.US, "%.1f", seconds)}s"
 }

@@ -242,7 +242,7 @@ fun TranslateScreen(
                     enabled = state.input.isNotBlank(),
                     onClick = {
                         keyboard?.hide()
-                        viewModel.translate()
+                        viewModel.translate(manual = true)
                     },
                 )
                 Spacer(Modifier.height(18.dp))
@@ -280,13 +280,18 @@ fun TranslateScreen(
             item {
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     if (state.isLoading) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(bottom = 10.dp),
-                        ) {
-                            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = palette.accent)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Refining…", style = MaterialTheme.typography.labelMedium, color = palette.textMuted)
+                        Column(Modifier.padding(bottom = 10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = palette.accent)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Translating again…", style = MaterialTheme.typography.labelMedium, color = palette.accent)
+                            }
+                            Text(
+                                "Below is the previous answer until the new one lands.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textMuted,
+                                modifier = Modifier.padding(start = 22.dp, top = 2.dp),
+                            )
                         }
                     }
 
