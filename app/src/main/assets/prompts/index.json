@@ -1,0 +1,25 @@
+{
+  "name": "Arabic dialect prompt pack",
+  "version": "1.0.0",
+  "language": "ar",
+  "schema": "schema.json",
+  "note": "System prompts for a dialect chat/translation product. Each pack is self-contained: send its system_prompt as the system message, then the user text.",
+  "tasks": {
+    "msa_to_dialect": "prompts/system/translator.md",
+    "dialect_to_msa": "prompts/system/translator.md",
+    "dialect_detection": "prompts/system/translator.md"
+  },
+  "dialects": [
+    { "id": "msa", "name_en": "Modern Standard Arabic", "name_ar": "العربية الفصحى", "path": "dialects/msa.json" },
+    { "id": "egyptian", "name_en": "Egyptian Arabic", "name_ar": "المصري", "path": "dialects/egyptian.json" },
+    { "id": "levantine", "name_en": "Levantine Arabic", "name_ar": "الشامي", "path": "dialects/levantine.json" },
+    { "id": "gulf", "name_en": "Gulf Arabic", "name_ar": "الخليجي", "path": "dialects/gulf.json" },
+    { "id": "iraqi", "name_en": "Iraqi Arabic", "name_ar": "العراقي", "path": "dialects/iraqi.json" },
+    { "id": "moroccan", "name_en": "Moroccan Arabic", "name_ar": "المغربي", "path": "dialects/moroccan.json" },
+    { "id": "tunisian", "name_en": "Tunisian Arabic", "name_ar": "التونسي", "path": "dialects/tunisian.json" },
+    { "id": "algerian", "name_en": "Algerian Arabic", "name_ar": "الجزائري", "path": "dialects/algerian.json" },
+    { "id": "yemeni", "name_en": "Yemeni Arabic", "name_ar": "اليمني", "path": "dialects/yemeni.json" },
+    { "id": "sudanese", "name_en": "Sudanese Arabic", "name_ar": "السوداني", "path": "dialects/sudanese.json" }
+  ],
+  "checks": "python3 tools/validate_prompts.py"
+}

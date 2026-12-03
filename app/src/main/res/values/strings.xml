@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KhaleejiLens</string>
+    <string name="accessibility_service_label">KhaleejiLens input reader</string>
+    <string name="accessibility_service_description">Reads the text field you focus so the Magic Dot can translate your message before you send it. KhaleejiLens reads text only from the field you tap and never stores your typing history.</string>
+</resources>

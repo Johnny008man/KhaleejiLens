@@ -1,0 +1,76 @@
+package com.khaleejilens.data.settings
+
+import com.khaleejilens.domain.model.Dialect
+import com.khaleejilens.domain.model.Domain
+import com.khaleejilens.domain.model.Gender
+import com.khaleejilens.domain.model.Language
+import com.khaleejilens.domain.model.Register
+import com.khaleejilens.domain.model.SourceLanguage
+import com.khaleejilens.data.provider.ProviderConfig
+import com.khaleejilens.data.provider.ProviderKind
+
+enum class ScreenScope(val id: String, val label: String) {
+    FULL("full", "Whole screen"),
+    REGION("region", "Choose an area"),
+    AUTO("auto", "Auto (detect what changed)");
+
+    companion object {
+        fun fromId(id: String?) = entries.firstOrNull { it.id == id } ?: REGION
+    }
+}
+
+enum class ThemeMode(val id: String, val label: String) {
+    SYSTEM("system", "System"),
+    LIGHT("light", "Light"),
+    DARK("dark", "Dark");
+
+    companion object {
+        fun fromId(id: String?) = entries.firstOrNull { it.id == id } ?: SYSTEM
+    }
+}
+
+data class AppSettings(
+    val targetDialect: Dialect = Dialect.EMIRATI,
+    val targetLanguage: Language? = null,
+    val sourceLanguage: SourceLanguage = SourceLanguage.AUTO,
+    val gender: Gender = Gender.MASCULINE,
+    val register: Register = Register.CASUAL,
+    val domain: Domain = Domain.GENERAL,
+    val includeHarakat: Boolean = true,
+    val provider: ProviderKind = ProviderKind.ANTHROPIC,
+    val model: String = "",
+    val baseUrl: String = "",
+    val temperature: Double = 0.3,
+    val maxTokens: Int = 2048,
+    val hasKey: Boolean = false,
+    val bubbleEnabled: Boolean = false,
+    val magicDotEnabled: Boolean = false,
+    val screenScope: ScreenScope = ScreenScope.REGION,
+    val overlayOpacity: Float = 0.94f,
+    val overlayTextSize: Int = 14,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val autoTranslate: Boolean = true,
+    val autoCopy: Boolean = false,
+    val speakOnTranslate: Boolean = false,
+    val onboardingDone: Boolean = false,
+    val screenConsent: Boolean = false,
+) {
+    /** What the translator is writing into: a world language, otherwise the Gulf dialect. */
+    val targetKey: String get() = targetLanguage?.key ?: targetDialect.id
+    val targetLabel: String get() = targetLanguage?.labelEn ?: targetDialect.labelEn
+    val targetNative: String get() = targetLanguage?.native ?: targetDialect.labelAr
+    val targetFlag: String get() = targetLanguage?.flag ?: targetDialect.flag
+    val targetIsArabic: Boolean get() = targetLanguage?.let { it.id == "ar" || it.rtl } ?: targetDialect.isArabic
+
+    fun withDialect(dialect: Dialect): AppSettings = copy(targetDialect = dialect, targetLanguage = null)
+    fun withLanguage(language: Language): AppSettings = copy(targetLanguage = language)
+
+    fun providerConfig(apiKey: String): ProviderConfig = ProviderConfig(
+        kind = provider,
+        apiKey = apiKey,
+        baseUrl = baseUrl,
+        model = model,
+        temperature = temperature,
+        maxTokens = maxTokens,
+    )
+}

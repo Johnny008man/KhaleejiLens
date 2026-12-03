@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://onbir.app/prompts/dialect.schema.json",
+  "title": "Arabic dialect prompt pack",
+  "type": "object",
+  "required": ["id", "name_ar", "name_en", "region", "register", "system_prompt", "markers", "examples"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "name_ar": { "type": "string" },
+    "name_en": { "type": "string" },
+    "region": { "type": "string", "description": "Country or metro area the dialect is anchored to." },
+    "register": { "type": "string", "enum": ["spoken", "mixed", "formal"] },
+    "script": { "type": "string", "enum": ["arabic", "arabizi"], "default": "arabic" },
+    "system_prompt": { "type": "string", "description": "Ready-to-send system instruction in Arabic." },
+    "markers": {
+      "type": "object",
+      "required": ["pronouns", "question_words", "negation", "future", "lexicon"],
+      "additionalProperties": false,
+      "properties": {
+        "pronouns": { "type": "array", "items": { "type": "string" } },
+        "question_words": { "type": "array", "items": { "type": "string" } },
+        "negation": { "type": "array", "items": { "type": "string" } },
+        "future": { "type": "array", "items": { "type": "string" } },
+        "lexicon": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "examples": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["msa", "dialect"],
+        "additionalProperties": false,
+        "properties": {
+          "msa": { "type": "string" },
+          "dialect": { "type": "string" },
+          "note": { "type": "string" }
+        }
+      }
+    },
+    "avoid": { "type": "array", "items": { "type": "string" } }
+  }
+}
