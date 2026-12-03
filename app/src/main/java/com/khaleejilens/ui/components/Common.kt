@@ -143,6 +143,7 @@ fun Chip(
             text = label,
             style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
             color = if (selected) palette.accentDeep else palette.textMuted,
+            maxLines = 1,
         )
     }
 }
