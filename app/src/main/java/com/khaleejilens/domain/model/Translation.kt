@@ -80,6 +80,8 @@ data class TranslationResult(
     val words: List<WordBreakdown> = emptyList(),
     val regionalAlternatives: List<RegionalVariant> = emptyList(),
     val alternatives: List<TranslationVariant> = emptyList(),
+    /** What the other person says back, when the input is a greeting, blessing or courtesy line. */
+    val replies: List<TranslationVariant> = emptyList(),
     val falseFriends: List<FalseFriend> = emptyList(),
     val grammarNotes: List<GrammarNote> = emptyList(),
     val medicalTerms: List<String> = emptyList(),

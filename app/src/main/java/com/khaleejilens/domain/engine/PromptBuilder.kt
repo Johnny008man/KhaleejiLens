@@ -24,6 +24,7 @@ object PromptBuilder {
   "words": [{"word": "surface form", "arabizi": "transliteration", "meaning": "English meaning", "pos": "noun|verb|adjective|particle|phrase|preposition", "preposition": "required preposition if the verb needs one, else null", "note": "nuance or null"}],
   "regionalAlternatives": [{"dialect": "kuwaiti", "text": "how another Gulf variety says it"}],
   "alternatives": [{"text": "the whole line said another way", "arabizi": "that line in arabizi", "tier": "standard | local | polite | pro | slang | classic | formal", "note": "who you say it to, in a few words"}],
+  "replies": [{"text": "what the other person says back", "arabizi": "that reply in arabizi", "note": "what it means and when you use it"}],
   "falseFriends": [{"word": "word", "apparent": "what a learner thinks it means", "actual": "what it really means here", "dialect": "dialect id"}],
   "grammarNotes": [{"title": "short title", "detail": "one or two sentences"}],
   "medicalTerms": ["clinical term kept in English or explained"],
@@ -38,6 +39,7 @@ object PromptBuilder {
   "registerFit": "one short sentence on whether the register fits",
   "words": [{"word": "target-language surface form", "arabizi": "romanisation if useful", "meaning": "English meaning", "pos": "noun|verb|adjective|particle|phrase", "preposition": null, "note": "nuance or null"}],
   "alternatives": [{"text": "the whole line said another way", "arabizi": "romanisation of that line when useful", "tier": "standard | polite | pro | slang | formal | classic", "note": "who you say it to, in a few words"}],
+  "replies": [{"text": "what the other person says back", "arabizi": "romanisation of that reply when useful", "note": "what it means and when you use it"}],
   "grammarNotes": [{"title": "short title", "detail": "one or two sentences on a structure that changed in translation"}],
   "warnings": ["anything the reader should know, including ambiguous readings you resolved"]
 }"""
@@ -118,10 +120,19 @@ object PromptBuilder {
                 "single word, give 4 or more one-word or two-word equivalents with the same fields and mark the strongest local one local.",
         )
         sb.appendLine(
-            "10. Confidence is high only when the source is unambiguous, the dialect form is certain and no regional split exists. " +
+            "10. GREETINGS, BLESSINGS AND COURTESY LINES (عاش من شافك، شلونك، الله يعطيك العافية، عظم الله أجرك، مبروك): treat the input as one " +
+                "fixed formula, not as words to be translated one by one. Put 2 to 5 replies the listener would actually say back in " +
+                "\"replies\", each with its arabizi and a note saying what it means and when it is used (said back, to a close friend, to " +
+                "an elder, formal). A greeting that is answered by the same formula said back must be listed as one of the replies. In " +
+                "\"alternatives\" tag a greeting or courtesy formula as local, not pro: pro means a polished rewrite of a line, while a " +
+                "greeting is regional idiom. For anything that is not a greeting, blessing, condolence, congratulation or thanks, return " +
+                "\"replies\": [].",
+        )
+        sb.appendLine(
+            "11. Confidence is high only when the source is unambiguous, the dialect form is certain and no regional split exists. " +
                 "Use medium when two Gulf varieties would phrase it differently. Use low when the input is fragmentary, OCR-damaged or ambiguous.",
         )
-        sb.appendLine("11. Return exactly one JSON object that matches the schema. No markdown fences, no prose before or after it.")
+        sb.appendLine("12. Return exactly one JSON object that matches the schema. No markdown fences, no prose before or after it.")
 
         if (glossary.isNotEmpty()) {
             sb.appendLine()
@@ -192,8 +203,14 @@ object PromptBuilder {
                 "carries a romanisation when the script is not Latin and a short note on who you say it to. For a single word, give 4 or more " +
                 "one- or two-word equivalents with the same fields.",
         )
-        sb.appendLine("10. Confidence is high only when the meaning and the target wording are both certain. Use medium for idioms, cultural references and ambiguous grammar. Use low for fragments or damaged text.")
-        sb.appendLine("11. Return exactly one JSON object that matches the schema. No markdown fences, no prose before or after it.")
+        sb.appendLine(
+            "10. GREETINGS AND COURTESY LINES: when the input is a greeting, farewell, congratulation, condolence or thanks, treat it as one " +
+                "fixed formula rather than a composition. Put 2 to 5 replies the other person would actually say back in \"replies\", each with " +
+                "a romanisation when the target script is not Latin and a note saying what it means and when it is used. The standard answer to " +
+                "a greeting is itself a fixed formula, so do not invent one. For anything else return \"replies\": [].",
+        )
+        sb.appendLine("11. Confidence is high only when the meaning and the target wording are both certain. Use medium for idioms, cultural references and ambiguous grammar. Use low for fragments or damaged text.")
+        sb.appendLine("12. Return exactly one JSON object that matches the schema. No markdown fences, no prose before or after it.")
         sb.appendLine()
         sb.appendLine("JSON SCHEMA:")
         sb.appendLine(WORLD_SCHEMA)

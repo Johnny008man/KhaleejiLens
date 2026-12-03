@@ -112,6 +112,7 @@ object ResultParser {
             words = words,
             regionalAlternatives = regional,
             alternatives = parseAlternatives(obj, primary),
+            replies = parseReplies(obj),
             falseFriends = falseFriends,
             grammarNotes = notes,
             medicalTerms = medical,
@@ -151,6 +152,36 @@ object ResultParser {
     fun parseAlternatives(raw: String, primary: String): List<TranslationVariant> =
         extractJsonObject(raw)?.let { parseAlternatives(it, primary) } ?: emptyList()
 
+    /**
+     * "How to reply": a greeting, blessing or condolence is a fixed formula, so what a learner needs
+     * is what the listener says back. Rows carry no tier, so the UI shows no register chip on them.
+     * Unlike alternatives, a reply may legitimately repeat a line (a greeting answered by the same
+     * formula said back), so only repeats inside the reply list are dropped.
+     */
+    fun parseReplies(obj: JsonObject): List<TranslationVariant> {
+        val key = REPLY_KEYS.firstOrNull { obj.array(it).isNotEmpty() } ?: return emptyList()
+        val seen = HashSet<String>()
+        val out = ArrayList<TranslationVariant>()
+        obj.array(key).forEach { element ->
+            val o = element.asObjectOrNull()
+            val text = (
+                o?.string("text") ?: o?.string("reply") ?: o?.string("response") ?: o?.string("translation")
+                    ?: element.stringOrNull()
+                ).orEmpty().trim()
+            if (text.isBlank() || !seen.add(dedupeKey(text))) return@forEach
+            out += TranslationVariant(
+                text = text,
+                arabizi = (o?.string("arabizi") ?: o?.string("roman") ?: o?.string("transliteration") ?: "").trim(),
+                tier = "",
+                note = (o?.string("note") ?: o?.string("meaning") ?: o?.string("when") ?: o?.string("usage") ?: "").trim(),
+            )
+        }
+        return out.take(MAX_REPLIES)
+    }
+
+    fun parseReplies(raw: String): List<TranslationVariant> =
+        extractJsonObject(raw)?.let { parseReplies(it) } ?: emptyList()
+
     fun normalizeTier(raw: String?): String {
         val value = raw?.trim()?.lowercase().orEmpty()
         if (value.isEmpty()) return ""
@@ -167,8 +198,10 @@ object ResultParser {
         .lowercase()
 
     private const val MAX_ALTERNATIVES = 8
+    private const val MAX_REPLIES = 5
 
     private val ALT_KEYS = listOf("alternatives", "moreTranslations", "variants", "options")
+    private val REPLY_KEYS = listOf("replies", "responses", "howToReply", "replyOptions", "answers")
 
     private val TIER_WORDS: List<Pair<String, List<String>>> = listOf(
         TranslationVariant.SLANG to listOf("slang", "informal", "casual", "street", "youth", "playful", "سوق"),
@@ -176,7 +209,7 @@ object ResultParser {
         TranslationVariant.POLITE to listOf("polite", "respect", "elder", "courtesy", "soften", "مهذب", "احترام"),
         TranslationVariant.PRO to listOf("pro", "professional", "advanced", "idiomatic", "fluent", "native", "polished", "copywriter", "احتراف", "متقدم"),
         TranslationVariant.FORMAL to listOf("formal", "business", "written", "official", "رسمي"),
-        TranslationVariant.LOCAL to listOf("local", "regional", "dialect", "gulf", "khaleeji", "saudi", "emirati", "kuwaiti", "qatari", "bahraini", "omani", "لهج", "محلي"),
+        TranslationVariant.LOCAL to listOf("local", "regional", "dialect", "gulf", "khaleeji", "saudi", "emirati", "kuwaiti", "qatari", "bahraini", "omani", "greeting", "salutation", "لهج", "محلي", "تحية", "ترحيب"),
         TranslationVariant.STANDARD to listOf("standard", "plain", "everyday", "simple", "default", "direct", "عادي", "بسيط"),
     )
 

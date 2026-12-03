@@ -329,6 +329,12 @@ fun TranslateScreen(
                         Spacer(Modifier.height(16.dp))
                     }
 
+                    if (result.replies.isNotEmpty()) {
+                        SectionLabel(stringResource(R.string.reply_title))
+                        ReplyCard(result) { text -> clipboard.setText(AnnotatedString(text)) }
+                        Spacer(Modifier.height(16.dp))
+                    }
+
                     if (result.falseFriends.isNotEmpty()) {
                         SectionLabel("False friends")
                         FalseFriendList(result)
@@ -960,6 +966,26 @@ private fun MoreTranslationsCard(result: TranslationResult, onCopy: (String) -> 
                     Spacer(Modifier.height(6.dp))
                 }
             }
+        }
+    }
+}
+
+/**
+ * "How to reply": the lines the other person says back to a greeting, blessing or condolence, with
+ * their own copy button. Rows reuse [VariantRow] and carry no tier, so no register chip shows.
+ */
+@Composable
+private fun ReplyCard(result: TranslationResult, onCopy: (String) -> Unit) {
+    LensCard(contentPadding = PaddingValues(0.dp)) {
+        Text(
+            stringResource(R.string.reply_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = LensTheme.palette.textMuted,
+            modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp),
+        )
+        result.replies.forEachIndexed { index, reply ->
+            if (index > 0) HairlineDivider(Modifier.padding(horizontal = 18.dp))
+            VariantRow(reply, onCopy)
         }
     }
 }

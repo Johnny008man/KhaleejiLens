@@ -21,4 +21,6 @@
     <string name="tier_slang">Slang</string>
     <string name="tier_classic">Literary</string>
     <string name="tier_formal">Formal</string>
+    <string name="reply_title">How to reply</string>
+    <string name="reply_subtitle">What the other person says back — tap the copy icon to send it</string>
 </resources>
