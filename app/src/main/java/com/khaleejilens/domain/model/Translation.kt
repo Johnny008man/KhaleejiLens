@@ -29,6 +29,30 @@ data class WordBreakdown(
 @Serializable
 data class RegionalVariant(val dialect: String, val text: String)
 
+/**
+ * One "More translations" row: the same idea said a different way. [tier] is one of
+ * [TranslationVariant.TIERS] and drives the chip; [note] says who you would say it to.
+ */
+@Serializable
+data class TranslationVariant(
+    val text: String,
+    val arabizi: String = "",
+    val tier: String = STANDARD,
+    val note: String = "",
+) {
+    companion object {
+        const val STANDARD = "standard"
+        const val LOCAL = "local"
+        const val POLITE = "polite"
+        const val PRO = "pro"
+        const val SLANG = "slang"
+        const val CLASSIC = "classic"
+        const val FORMAL = "formal"
+
+        val TIERS = listOf(STANDARD, LOCAL, POLITE, PRO, SLANG, CLASSIC, FORMAL)
+    }
+}
+
 @Serializable
 data class FalseFriend(
     val word: String,
@@ -55,6 +79,7 @@ data class TranslationResult(
     val registerFit: String? = null,
     val words: List<WordBreakdown> = emptyList(),
     val regionalAlternatives: List<RegionalVariant> = emptyList(),
+    val alternatives: List<TranslationVariant> = emptyList(),
     val falseFriends: List<FalseFriend> = emptyList(),
     val grammarNotes: List<GrammarNote> = emptyList(),
     val medicalTerms: List<String> = emptyList(),

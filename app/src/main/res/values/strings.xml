@@ -3,4 +3,22 @@
     <string name="app_name">KhaleejiLens</string>
     <string name="accessibility_service_label">KhaleejiLens input reader</string>
     <string name="accessibility_service_description">Reads the text field you focus so the Magic Dot can translate your message before you send it. KhaleejiLens reads text only from the field you tap and never stores your typing history.</string>
+    <string name="more_translations_title">More translations</string>
+    <plurals name="more_translations_ways">
+        <item quantity="one">%d way to say it</item>
+        <item quantity="other">%d ways to say it</item>
+    </plurals>
+    <string name="more_translations_subtitle">From plain to polished, pick who you say it to</string>
+    <string name="more_translations_gulf_only">Elsewhere on the Gulf</string>
+    <string name="more_translations_gulf_subtitle">How other Gulf varieties put it</string>
+    <string name="more_translations_collapse">Collapse all</string>
+    <string name="more_translations_show">Show all</string>
+    <string name="more_translations_copy">Copy alternative</string>
+    <string name="tier_standard">Standard</string>
+    <string name="tier_local">Local</string>
+    <string name="tier_polite">Polite</string>
+    <string name="tier_pro">Advanced</string>
+    <string name="tier_slang">Slang</string>
+    <string name="tier_classic">Literary</string>
+    <string name="tier_formal">Formal</string>
 </resources>

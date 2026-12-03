@@ -19,6 +19,7 @@
     { "id": "tunisian", "name_en": "Tunisian Arabic", "name_ar": "التونسي", "path": "dialects/tunisian.json" },
     { "id": "algerian", "name_en": "Algerian Arabic", "name_ar": "الجزائري", "path": "dialects/algerian.json" },
     { "id": "yemeni", "name_en": "Yemeni Arabic", "name_ar": "اليمني", "path": "dialects/yemeni.json" },
+    { "id": "omani", "name_en": "Omani Arabic", "name_ar": "العماني", "path": "dialects/omani.json" },
     { "id": "sudanese", "name_en": "Sudanese Arabic", "name_ar": "السوداني", "path": "dialects/sudanese.json" }
   ],
   "checks": "python3 tools/validate_prompts.py"

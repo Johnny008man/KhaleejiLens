@@ -23,6 +23,7 @@ object PromptBuilder {
   "detectedSourceDialect": "najdi | hejazi | sharqiya | janubi | emirati | emirati_bedouin | kuwaiti | qatari | bahraini | bahrani | omani | dhofari | msa | english | unknown",
   "words": [{"word": "surface form", "arabizi": "transliteration", "meaning": "English meaning", "pos": "noun|verb|adjective|particle|phrase|preposition", "preposition": "required preposition if the verb needs one, else null", "note": "nuance or null"}],
   "regionalAlternatives": [{"dialect": "kuwaiti", "text": "how another Gulf variety says it"}],
+  "alternatives": [{"text": "the whole line said another way", "arabizi": "that line in arabizi", "tier": "standard | local | polite | pro | slang | classic | formal", "note": "who you say it to, in a few words"}],
   "falseFriends": [{"word": "word", "apparent": "what a learner thinks it means", "actual": "what it really means here", "dialect": "dialect id"}],
   "grammarNotes": [{"title": "short title", "detail": "one or two sentences"}],
   "medicalTerms": ["clinical term kept in English or explained"],
@@ -36,6 +37,7 @@ object PromptBuilder {
   "confidence": "high | medium | low",
   "registerFit": "one short sentence on whether the register fits",
   "words": [{"word": "target-language surface form", "arabizi": "romanisation if useful", "meaning": "English meaning", "pos": "noun|verb|adjective|particle|phrase", "preposition": null, "note": "nuance or null"}],
+  "alternatives": [{"text": "the whole line said another way", "arabizi": "romanisation of that line when useful", "tier": "standard | polite | pro | slang | formal | classic", "note": "who you say it to, in a few words"}],
   "grammarNotes": [{"title": "short title", "detail": "one or two sentences on a structure that changed in translation"}],
   "warnings": ["anything the reader should know, including ambiguous readings you resolved"]
 }"""
@@ -106,10 +108,20 @@ object PromptBuilder {
         )
         sb.appendLine("8. Mark false friends: words that look like MSA but mean something else in the Gulf. Only list real ones.")
         sb.appendLine(
-            "9. Confidence is high only when the source is unambiguous, the dialect form is certain and no regional split exists. " +
+            "9. ALTERNATIVES (this is the screen users spend the most time on): always return 4 to 6 rewrites of the whole input in " +
+                "\"alternatives\", every one a line a native speaker of the target dialect would actually say, none of them a repeat of " +
+                "\"primary\" and none of them a word list. Cover at least these tiers once each: standard (the plain everyday wording), " +
+                "local (the strongest regional flavour for the target dialect), polite (to an elder, a customer or a stranger), and pro " +
+                "(idiomatic and polished, the line a native copywriter would pick). Add slang when the phrase allows it, classic for a " +
+                "proverb-like or MSA-leaning line, and formal for a business or written setting. Every alternative carries its arabizi and a " +
+                "short note saying who you say it to and how it lands (e.g. \"to a friend\", \"to your boss\", \"to an elder\"). If the input is a " +
+                "single word, give 4 or more one-word or two-word equivalents with the same fields and mark the strongest local one local.",
+        )
+        sb.appendLine(
+            "10. Confidence is high only when the source is unambiguous, the dialect form is certain and no regional split exists. " +
                 "Use medium when two Gulf varieties would phrase it differently. Use low when the input is fragmentary, OCR-damaged or ambiguous.",
         )
-        sb.appendLine("10. Return exactly one JSON object that matches the schema. No markdown fences, no prose before or after it.")
+        sb.appendLine("11. Return exactly one JSON object that matches the schema. No markdown fences, no prose before or after it.")
 
         if (glossary.isNotEmpty()) {
             sb.appendLine()
@@ -172,8 +184,16 @@ object PromptBuilder {
         } else {
             sb.appendLine("8. Detect the source language yourself when it is not obvious and translate from the language actually written.")
         }
-        sb.appendLine("9. Confidence is high only when the meaning and the target wording are both certain. Use medium for idioms, cultural references and ambiguous grammar. Use low for fragments or damaged text.")
-        sb.appendLine("10. Return exactly one JSON object that matches the schema. No markdown fences, no prose before or after it.")
+        sb.appendLine(
+            "9. ALTERNATIVES: always return 4 to 6 rewrites of the whole input in \"alternatives\", each one a line a native speaker of " +
+                "${language.labelEn} would actually say, never a repeat of \"primary\" and never a word list. Cover standard (plain everyday " +
+                "wording), polite (to an elder, customer or stranger), pro (idiomatic and polished, what a native copywriter would write) and " +
+                "slang when the phrase allows it; add formal for business or written settings and classic for a proverb-like line. Each one " +
+                "carries a romanisation when the script is not Latin and a short note on who you say it to. For a single word, give 4 or more " +
+                "one- or two-word equivalents with the same fields.",
+        )
+        sb.appendLine("10. Confidence is high only when the meaning and the target wording are both certain. Use medium for idioms, cultural references and ambiguous grammar. Use low for fragments or damaged text.")
+        sb.appendLine("11. Return exactly one JSON object that matches the schema. No markdown fences, no prose before or after it.")
         sb.appendLine()
         sb.appendLine("JSON SCHEMA:")
         sb.appendLine(WORLD_SCHEMA)

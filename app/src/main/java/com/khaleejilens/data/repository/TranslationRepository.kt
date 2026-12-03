@@ -60,7 +60,8 @@ class TranslationRepository @Inject constructor(
         onDelta: (String) -> Unit = {},
     ): TranslationResult {
         val profile = ScriptDetector.detect(request.text)
-        val system = PromptBuilder.system(request, glossary, corrections, packs.gulf())
+        val pack = packs.get(request.target.id) ?: packs.gulf()
+        val system = PromptBuilder.system(request, glossary, corrections, pack)
         val user = PromptBuilder.user(request, profile)
         val start = System.currentTimeMillis()
         val raw = providers.providerFor(config.kind).complete(config, system, user) { partial ->

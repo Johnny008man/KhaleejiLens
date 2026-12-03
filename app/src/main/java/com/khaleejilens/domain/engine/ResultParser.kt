@@ -5,6 +5,7 @@ import com.khaleejilens.domain.model.GrammarNote
 import com.khaleejilens.domain.model.RegionalVariant
 import com.khaleejilens.domain.model.TranslationRequest
 import com.khaleejilens.domain.model.TranslationResult
+import com.khaleejilens.domain.model.TranslationVariant
 import com.khaleejilens.domain.model.WordBreakdown
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -70,7 +71,7 @@ object ResultParser {
                 note = o.string("note")?.takeIf { it.isNotBlank() && it != "null" },
             )
         }
-        val alternatives = obj.array("regionalAlternatives").mapNotNull { element ->
+        val regional = obj.array("regionalAlternatives").mapNotNull { element ->
             val o = element.asObjectOrNull() ?: return@mapNotNull null
             val text = o.string("text").orEmpty()
             if (text.isBlank()) return@mapNotNull null
@@ -109,7 +110,8 @@ object ResultParser {
             confidence = normalizeConfidence(obj.string("confidence")),
             registerFit = obj.string("registerFit")?.takeIf { it.isNotBlank() },
             words = words,
-            regionalAlternatives = alternatives,
+            regionalAlternatives = regional,
+            alternatives = parseAlternatives(obj, primary),
             falseFriends = falseFriends,
             grammarNotes = notes,
             medicalTerms = medical,
@@ -119,8 +121,66 @@ object ResultParser {
         )
     }
 
-    fun parseScreenLines(raw: String): Map<Int, String> {
-        val obj = extractJsonObject(raw) ?: return emptyMap()
+    /**
+     * "More translations": the same idea in other registers. Models label those rows in whatever
+     * words they like, so a label is folded onto the fixed tier ladder; an unrecognised or missing
+     * label stays blank and the UI shows no chip rather than pretending the row is "standard".
+     */
+    fun parseAlternatives(obj: JsonObject, primary: String): List<TranslationVariant> {
+        val key = ALT_KEYS.firstOrNull { obj.array(it).isNotEmpty() } ?: return emptyList()
+        val seen = HashSet<String>()
+        seen += dedupeKey(primary)
+        val out = ArrayList<TranslationVariant>()
+        obj.array(key).forEach { element ->
+            val o = element.asObjectOrNull()
+            val text = (
+                o?.string("text") ?: o?.string("translation") ?: o?.string("dialect") ?: o?.string("say")
+                    ?: element.stringOrNull()
+                ).orEmpty().trim()
+            if (text.isBlank() || !seen.add(dedupeKey(text))) return@forEach
+            out += TranslationVariant(
+                text = text,
+                arabizi = (o?.string("arabizi") ?: o?.string("roman") ?: o?.string("transliteration") ?: "").trim(),
+                tier = normalizeTier(o?.string("tier") ?: o?.string("kind") ?: o?.string("label") ?: o?.string("style")),
+                note = (o?.string("note") ?: o?.string("when") ?: o?.string("usage") ?: o?.string("hint") ?: "").trim(),
+            )
+        }
+        return out.take(MAX_ALTERNATIVES)
+    }
+
+    fun parseAlternatives(raw: String, primary: String): List<TranslationVariant> =
+        extractJsonObject(raw)?.let { parseAlternatives(it, primary) } ?: emptyList()
+
+    fun normalizeTier(raw: String?): String {
+        val value = raw?.trim()?.lowercase().orEmpty()
+        if (value.isEmpty()) return ""
+        TranslationVariant.TIERS.firstOrNull { it == value }?.let { return it }
+        TIER_WORDS.forEach { (tier, words) -> if (words.any { value.contains(it) }) return tier }
+        return ""
+    }
+
+    private fun dedupeKey(text: String): String = text
+        .replace(Regex("[\\u064B-\\u0652\\u0670\\u0640]"), "")
+        .replace(Regex("[\\u060C\\u061B\\u061F.,!?;:\"'()\\[\\]]"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .lowercase()
+
+    private const val MAX_ALTERNATIVES = 8
+
+    private val ALT_KEYS = listOf("alternatives", "moreTranslations", "variants", "options")
+
+    private val TIER_WORDS: List<Pair<String, List<String>>> = listOf(
+        TranslationVariant.SLANG to listOf("slang", "informal", "casual", "street", "youth", "playful", "سوق"),
+        TranslationVariant.CLASSIC to listOf("classic", "literary", "poetic", "proverb", "quran", "msa", "fusha", "فصح", "أدب", "شعر"),
+        TranslationVariant.POLITE to listOf("polite", "respect", "elder", "courtesy", "soften", "مهذب", "احترام"),
+        TranslationVariant.PRO to listOf("pro", "professional", "advanced", "idiomatic", "fluent", "native", "polished", "copywriter", "احتراف", "متقدم"),
+        TranslationVariant.FORMAL to listOf("formal", "business", "written", "official", "رسمي"),
+        TranslationVariant.LOCAL to listOf("local", "regional", "dialect", "gulf", "khaleeji", "saudi", "emirati", "kuwaiti", "qatari", "bahraini", "omani", "لهج", "محلي"),
+        TranslationVariant.STANDARD to listOf("standard", "plain", "everyday", "simple", "default", "direct", "عادي", "بسيط"),
+    )
+
+    fun parseScreenLines(raw: String): Map<Int, String> {        val obj = extractJsonObject(raw) ?: return emptyMap()
         val array = obj.array("lines")
         if (array.isEmpty()) {
             // Some models return {"1":"...","2":"..."} instead of objects.

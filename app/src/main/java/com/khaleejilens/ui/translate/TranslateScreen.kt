@@ -74,6 +74,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -84,11 +86,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.khaleejilens.R
 import com.khaleejilens.domain.engine.ScriptKind
 import com.khaleejilens.domain.model.Dialect
 import com.khaleejilens.domain.model.Gender
 import com.khaleejilens.domain.model.Register
 import com.khaleejilens.domain.model.TranslationResult
+import com.khaleejilens.domain.model.TranslationVariant
 import com.khaleejilens.domain.model.WordBreakdown
 import com.khaleejilens.ui.components.Chip
 import com.khaleejilens.ui.components.DialectSelector
@@ -319,9 +323,9 @@ fun TranslateScreen(
                         Spacer(Modifier.height(16.dp))
                     }
 
-                    if (result.regionalAlternatives.isNotEmpty()) {
-                        SectionLabel("The same thought, elsewhere on the Gulf")
-                        RegionalList(result)
+                    if (result.alternatives.isNotEmpty() || result.regionalAlternatives.isNotEmpty()) {
+                        SectionLabel(stringResource(R.string.more_translations_title))
+                        MoreTranslationsCard(result) { text -> clipboard.setText(AnnotatedString(text)) }
                         Spacer(Modifier.height(16.dp))
                     }
 
@@ -880,32 +884,154 @@ private fun WordLedger(
     }
 }
 
+/**
+ * The Google-Translate-style "More translations" block: every rewrite of the line, tagged with the
+ * register it belongs to, plus the Gulf cross-dialect rows when the model returned any. Collapses to
+ * a single header so it never pushes the words and notes off the screen.
+ */
 @Composable
-private fun RegionalList(result: TranslationResult) {
+private fun MoreTranslationsCard(result: TranslationResult, onCopy: (String) -> Unit) {
     val palette = LensTheme.palette
-    LensCard {
-        result.regionalAlternatives.forEachIndexed { index, variant ->
-            val dialect = Dialect.fromId(variant.dialect)
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                Column(Modifier.width(112.dp)) {
-                    Text(
-                        "${dialect.flag} ${dialect.labelEn}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textMuted,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+    var open by remember(result.primary) { mutableStateOf(true) }
+    val variants = result.alternatives
+    val regional = result.regionalAlternatives
+    LensCard(contentPadding = PaddingValues(0.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 6.dp, top = 10.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    variant.text,
-                    style = arabicStyle(size = 18),
+                    if (variants.isEmpty()) stringResource(R.string.more_translations_gulf_only)
+                    else pluralStringResource(R.plurals.more_translations_ways, variants.size, variants.size),
+                    style = MaterialTheme.typography.bodyMedium,
                     color = palette.text,
-                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (variants.isEmpty()) stringResource(R.string.more_translations_gulf_subtitle)
+                    else stringResource(R.string.more_translations_subtitle),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textMuted,
                 )
             }
-            if (index != result.regionalAlternatives.lastIndex) HairlineDivider()
+            TextButton(onClick = { open = !open }) {
+                Text(
+                    stringResource(if (open) R.string.more_translations_collapse else R.string.more_translations_show),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.accentDeep,
+                )
+            }
+        }
+        AnimatedVisibility(open) {
+            Column(Modifier.fillMaxWidth()) {
+                variants.forEachIndexed { index, variant ->
+                    if (index > 0) HairlineDivider(Modifier.padding(horizontal = 18.dp))
+                    VariantRow(variant, onCopy)
+                }
+                if (regional.isNotEmpty()) {
+                    if (variants.isNotEmpty()) HairlineDivider(Modifier.padding(horizontal = 18.dp))
+                    Text(
+                        stringResource(R.string.more_translations_gulf_only),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textMuted,
+                        modifier = Modifier.padding(start = 18.dp, top = 12.dp, bottom = 2.dp),
+                    )
+                    regional.forEach { variant ->
+                        val dialect = Dialect.fromId(variant.dialect)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)) {
+                            Text(
+                                "${dialect.flag} ${dialect.labelEn}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(112.dp),
+                            )
+                            Text(
+                                variant.text,
+                                style = arabicStyle(size = 18),
+                                color = palette.text,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun VariantRow(variant: TranslationVariant, onCopy: (String) -> Unit) {
+    val palette = LensTheme.palette
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            variant.tier.takeIf { it.isNotBlank() }?.let { TierTag(it) }
+            Text(
+                variant.text,
+                style = arabicStyle(size = 20).copy(textDirection = TextDirection.Content),
+                color = palette.text,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (variant.arabizi.isNotBlank()) {
+                Text(
+                    variant.arabizi,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontStyle = FontStyle.Italic,
+                    color = palette.textMuted,
+                )
+            }
+            if (variant.note.isNotBlank()) {
+                Text(
+                    variant.note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textMuted,
+                )
+            }
+        }
+        IconButton(onClick = { onCopy(variant.text) }, modifier = Modifier.size(44.dp)) {
+            Icon(
+                Icons.Rounded.ContentCopy,
+                contentDescription = stringResource(R.string.more_translations_copy),
+                tint = palette.textMuted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TierTag(tier: String) {
+    val palette = LensTheme.palette
+    val label = stringResource(
+        when (tier) {
+            TranslationVariant.LOCAL -> R.string.tier_local
+            TranslationVariant.POLITE -> R.string.tier_polite
+            TranslationVariant.PRO -> R.string.tier_pro
+            TranslationVariant.SLANG -> R.string.tier_slang
+            TranslationVariant.CLASSIC -> R.string.tier_classic
+            TranslationVariant.FORMAL -> R.string.tier_formal
+            else -> R.string.tier_standard
+        },
+    )
+    Text(
+        label.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = palette.accentDeep,
+        letterSpacing = 0.8.sp,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(palette.accent.copy(alpha = 0.14f))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
 }
 
 @Composable
