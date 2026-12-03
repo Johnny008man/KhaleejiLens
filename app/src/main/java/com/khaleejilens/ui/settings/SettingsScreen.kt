@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -265,9 +266,15 @@ fun SettingsScreen(
                             Text("Refresh", color = palette.accent)
                         }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        val offered = (ui.models.ifEmpty { ui.settings.provider.starterModels })
-                        offered.take(10).forEach { id ->
+                    val offered = (ui.models.ifEmpty { ui.settings.provider.starterModels })
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 300.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        offered.forEach { id ->
                             val active = id == ui.settings.model
                             Row(
                                 modifier = Modifier
@@ -286,6 +293,14 @@ fun SettingsScreen(
                                 if (active) Icon(Icons.Rounded.Check, null, tint = palette.accent, modifier = Modifier.size(16.dp))
                             }
                         }
+                    }
+                    if (offered.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            if (offered.size == 1) "1 model" else "${offered.size} models — scroll the list to see them all",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textMuted,
+                        )
                     }
                     if (ui.settings.provider != ProviderKind.ANTHROPIC) {
                         Spacer(Modifier.height(10.dp))
