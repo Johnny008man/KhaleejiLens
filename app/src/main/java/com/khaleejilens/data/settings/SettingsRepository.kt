@@ -19,9 +19,13 @@ import com.khaleejilens.domain.model.Language
 import com.khaleejilens.domain.model.Languages
 import com.khaleejilens.domain.model.Register
 import com.khaleejilens.domain.model.SourceLanguage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -41,8 +45,9 @@ class SettingsRepository @Inject constructor(
         val DOMAIN = stringPreferencesKey("domain")
         val HARAKAT = booleanPreferencesKey("harakat")
         val PROVIDER = stringPreferencesKey("provider")
-        val MODEL = stringPreferencesKey("model")
-        val BASE_URL = stringPreferencesKey("base_url")
+        /** Global model/endpoint written by builds before 1.0.6; moved into the selected provider once. */
+        val LEGACY_MODEL = stringPreferencesKey("model")
+        val LEGACY_BASE_URL = stringPreferencesKey("base_url")
         val TEMPERATURE = doublePreferencesKey("temperature")
         val MAX_TOKENS = intPreferencesKey("max_tokens")
         val BUBBLE = booleanPreferencesKey("bubble_enabled")
@@ -56,7 +61,31 @@ class SettingsRepository @Inject constructor(
         val SPEAK = booleanPreferencesKey("speak_on_translate")
         val ONBOARDING = booleanPreferencesKey("onboarding_done")
         val CONSENT = booleanPreferencesKey("screen_consent")
-        fun key(kind: ProviderKind) = stringPreferencesKey("api_key_${kind.id}")
+        fun key(kind: ProviderKind) = stringPreferencesKey(ProviderProfiles.keyName(kind))
+        fun model(kind: ProviderKind) = stringPreferencesKey(ProviderProfiles.modelName(kind))
+        fun baseUrl(kind: ProviderKind) = stringPreferencesKey(ProviderProfiles.baseUrlName(kind))
+    }
+
+    init {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { migrateLegacyFields() }
+    }
+
+    /** Moves the pre-1.0.6 shared model/endpoint onto the provider that owned them, once. */
+    private suspend fun migrateLegacyFields() {
+        context.settingsStore.edit { prefs ->
+            val legacyModel = prefs[Keys.LEGACY_MODEL].orEmpty()
+            val legacyBase = prefs[Keys.LEGACY_BASE_URL].orEmpty()
+            if (legacyModel.isBlank() && legacyBase.isBlank()) return@edit
+            val kind = ProviderProfiles.legacyOwner(prefs[Keys.PROVIDER])
+            if (legacyModel.isNotBlank() && prefs[Keys.model(kind)].isNullOrBlank()) {
+                prefs[Keys.model(kind)] = legacyModel
+            }
+            if (legacyBase.isNotBlank() && prefs[Keys.baseUrl(kind)].isNullOrBlank()) {
+                prefs[Keys.baseUrl(kind)] = legacyBase
+            }
+            prefs.remove(Keys.LEGACY_MODEL)
+            prefs.remove(Keys.LEGACY_BASE_URL)
+        }
     }
 
     val settings: Flow<AppSettings> = context.settingsStore.data.map { prefs ->
@@ -70,11 +99,12 @@ class SettingsRepository @Inject constructor(
             domain = Domain.fromId(prefs[Keys.DOMAIN]),
             includeHarakat = prefs[Keys.HARAKAT] ?: true,
             provider = provider,
-            model = prefs[Keys.MODEL].orEmpty(),
-            baseUrl = prefs[Keys.BASE_URL].orEmpty(),
+            model = ProviderProfiles.inherit(prefs[Keys.model(provider)], prefs[Keys.LEGACY_MODEL]),
+            baseUrl = ProviderProfiles.inherit(prefs[Keys.baseUrl(provider)], prefs[Keys.LEGACY_BASE_URL]),
             temperature = prefs[Keys.TEMPERATURE] ?: 0.3,
             maxTokens = prefs[Keys.MAX_TOKENS] ?: 2048,
             hasKey = !prefs[Keys.key(provider)].isNullOrBlank(),
+            savedProviders = ProviderKind.entries.filter { !prefs[Keys.key(it)].isNullOrBlank() }.toSet(),
             bubbleEnabled = prefs[Keys.BUBBLE] ?: false,
             magicDotEnabled = prefs[Keys.MAGIC_DOT] ?: false,
             screenScope = ScreenScope.fromId(prefs[Keys.SCOPE]),
@@ -105,8 +135,12 @@ class SettingsRepository @Inject constructor(
     suspend fun setDomain(value: Domain) = put(Keys.DOMAIN, value.id)
     suspend fun setHarakat(value: Boolean) = put(Keys.HARAKAT, value)
     suspend fun setProvider(value: ProviderKind) = put(Keys.PROVIDER, value.id)
-    suspend fun setModel(value: String) = put(Keys.MODEL, value)
-    suspend fun setBaseUrl(value: String) = put(Keys.BASE_URL, value)
+
+    /** The model belongs to one company; switching provider keeps the other companies' choices. */
+    suspend fun setModel(value: String) = putForProvider(Keys::model, value)
+
+    suspend fun setBaseUrl(value: String) = putForProvider(Keys::baseUrl, value)
+
     suspend fun setTemperature(value: Double) = put(Keys.TEMPERATURE, value)
     suspend fun setMaxTokens(value: Int) = put(Keys.MAX_TOKENS, value)
     suspend fun setBubble(value: Boolean) = put(Keys.BUBBLE, value)
@@ -138,11 +172,28 @@ class SettingsRepository @Inject constructor(
         return vault.decrypt(stored.orEmpty())
     }
 
+    suspend fun hasKey(kind: ProviderKind): Boolean =
+        !context.settingsStore.data.first()[Keys.key(kind)].isNullOrBlank()
+
     suspend fun clearAllKeys() {
         context.settingsStore.edit { prefs ->
             ProviderKind.entries.forEach { prefs.remove(Keys.key(it)) }
         }
         vault.wipe()
+    }
+
+    private suspend fun putForProvider(
+        keyFor: (ProviderKind) -> Preferences.Key<String>,
+        value: String,
+    ) {
+        val kind = current().provider
+        putOrRemove(keyFor(kind), value)
+    }
+
+    private suspend fun putOrRemove(key: Preferences.Key<String>, value: String) {
+        context.settingsStore.edit { prefs ->
+            if (value.isBlank()) prefs.remove(key) else prefs[key] = value.trim()
+        }
     }
 
     private suspend fun <T> put(key: Preferences.Key<T>, value: T) {

@@ -151,6 +151,7 @@ fun SettingsScreen(
                         ProviderRow(
                             kind = kind,
                             selected = ui.settings.provider == kind,
+                            inVault = kind in ui.settings.savedProviders,
                             onClick = { viewModel.selectProvider(kind) },
                         )
                         if (index != ProviderKind.entries.lastIndex) HairlineDivider()
@@ -175,6 +176,15 @@ fun SettingsScreen(
                                 Text("stored", style = MaterialTheme.typography.labelSmall, color = palette.success)
                             }
                         }
+                    }
+                    if (ui.settings.savedProviders.size > 1) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "${ui.settings.savedProviders.size} companies are saved in the vault. " +
+                                "Switch any time — each keeps its own key, model and endpoint.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textMuted,
+                        )
                     }
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -626,7 +636,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun ProviderRow(kind: ProviderKind, selected: Boolean, onClick: () -> Unit) {
+private fun ProviderRow(kind: ProviderKind, selected: Boolean, inVault: Boolean, onClick: () -> Unit) {
     val palette = LensTheme.palette
     Row(
         Modifier
@@ -658,14 +668,21 @@ private fun ProviderRow(kind: ProviderKind, selected: Boolean, onClick: () -> Un
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
             Text(
-                if (kind.requiresBaseUrl) "needs your endpoint" else kind.defaultModel,
+                when {
+                    inVault -> "key in vault · " + if (kind.requiresBaseUrl) "your endpoint" else kind.defaultModel
+                    kind.requiresBaseUrl -> "needs your endpoint"
+                    else -> kind.defaultModel
+                },
                 style = MaterialTheme.typography.labelSmall,
-                color = palette.textMuted,
+                color = if (inVault) palette.success else palette.textMuted,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
         }
-        if (selected) Icon(Icons.Rounded.Bolt, null, tint = palette.accent, modifier = Modifier.size(16.dp))
+        when {
+            selected -> Icon(Icons.Rounded.Bolt, null, tint = palette.accent, modifier = Modifier.size(16.dp))
+            inVault -> Icon(Icons.Rounded.CheckCircle, null, tint = palette.success, modifier = Modifier.size(16.dp))
+        }
     }
 }
 

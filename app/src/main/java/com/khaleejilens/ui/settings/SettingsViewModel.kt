@@ -90,15 +90,22 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun selectProvider(kind: ProviderKind) = viewModelScope.launch {
+        if (kind == _ui.value.settings.provider) return@launch
+        val alreadyStored = settingsRepo.hasKey(kind)
         settingsRepo.setProvider(kind)
-        settingsRepo.setModel("")
-        settingsRepo.setBaseUrl("")
+        val stored = settingsRepo.current()
         _ui.update {
             it.copy(
-                modelDraft = "",
-                baseUrlDraft = "",
+                modelDraft = stored.model,
+                baseUrlDraft = stored.baseUrl,
                 keyDraft = "",
-                keyStatus = null,
+                showKey = false,
+                keyStatus = if (alreadyStored) {
+                    "${kind.label} is already in the vault — key, model and endpoint loaded."
+                } else {
+                    null
+                },
+                models = emptyList(),
                 test = ConnectionTest.Idle,
             )
         }

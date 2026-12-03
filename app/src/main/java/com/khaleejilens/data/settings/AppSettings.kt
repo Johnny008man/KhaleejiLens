@@ -43,6 +43,8 @@ data class AppSettings(
     val temperature: Double = 0.3,
     val maxTokens: Int = 2048,
     val hasKey: Boolean = false,
+    /** Every company with a key already encrypted on this device, so switching keeps it. */
+    val savedProviders: Set<ProviderKind> = emptySet(),
     val bubbleEnabled: Boolean = false,
     val magicDotEnabled: Boolean = false,
     val screenScope: ScreenScope = ScreenScope.REGION,
