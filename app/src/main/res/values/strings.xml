@@ -23,4 +23,55 @@
     <string name="tier_formal">Formal</string>
     <string name="reply_title">How to reply</string>
     <string name="reply_subtitle">What the other person says back — tap the copy icon to send it</string>
+
+    <!-- Bubble panel -->
+    <string name="overlay_panel_subtitle">Pick a lens</string>
+    <string name="overlay_pair">%1$s  →  %2$s</string>
+    <string name="overlay_tile_screen">Whole screen</string>
+    <string name="overlay_tile_region">Choose area</string>
+    <string name="overlay_tile_transcript">Video transcript</string>
+    <string name="overlay_tile_auto">Auto translate</string>
+    <string name="overlay_tile_copy">Copy result</string>
+    <string name="overlay_tile_open">Open app</string>
+    <string name="overlay_turn_off">Turn off bubble overlay</string>
+    <string name="overlay_turn_off_note">Removes the bubble and the notification until you switch it on again</string>
+    <string name="overlay_permission_off">Overlay permission is off. Open KhaleejiLens to grant it.</string>
+    <string name="overlay_copy_empty">Nothing translated yet. Translate the screen first.</string>
+    <plurals name="overlay_copied">
+        <item quantity="one">%1$d translated line on the clipboard.</item>
+        <item quantity="other">%1$d translated lines on the clipboard.</item>
+    </plurals>
+
+    <!-- Live video transcript -->
+    <string name="transcript_title">Live transcript</string>
+    <string name="transcript_starting">Starting. The captions at the bottom of the screen appear here.</string>
+    <string name="transcript_reading">Reading the screen every few seconds. Start your video.</string>
+    <string name="transcript_waiting">Screen capture stopped. Translate the screen once to restart it.</string>
+    <string name="transcript_stopped">Transcript stopped. The screen is yours again.</string>
+    <string name="transcript_need_key">Add your API key in Settings to translate the transcript.</string>
+    <string name="transcript_provider_error">The provider did not answer. The transcript keeps the original lines.</string>
+    <string name="transcript_empty">No captions yet. Play a video and the lines will show up here, translated.</string>
+    <string name="transcript_pending">Translating…</string>
+    <string name="transcript_copy">Copy all</string>
+    <string name="transcript_clear">Clear</string>
+    <string name="transcript_scope_subs">Reading: subtitles at the bottom · tap for the whole screen</string>
+    <string name="transcript_scope_whole">Reading: the whole screen · tap for subtitles only</string>
+    <plurals name="transcript_lines">
+        <item quantity="one">%1$d line · %2$s</item>
+        <item quantity="other">%1$d lines · %2$s</item>
+    </plurals>
+    <plurals name="transcript_copied">
+        <item quantity="one">%1$d transcript line on the clipboard.</item>
+        <item quantity="other">%1$d transcript lines on the clipboard.</item>
+    </plurals>
+    <string name="transcript_line_pair">%1$s — %2$s</string>
+    <string name="transcript_bubble_off">The bubble is off. Tap ✕ here to stop the transcript too.</string>
+
+    <!-- Settings: bubble and transcript -->
+    <string name="settings_turn_off_bubble">Turn off floating bubble</string>
+    <string name="settings_turn_off_bubble_note">Removes the bubble from every app and stops the overlay notification</string>
+    <string name="settings_transcript_title">Live video transcript</string>
+    <string name="settings_transcript_note">Translates the subtitles of a video you are watching, line by line, into your chosen dialect</string>
+    <string name="settings_transcript_start">Start</string>
+    <string name="settings_transcript_permission">Grant overlay permission first</string>
 </resources>

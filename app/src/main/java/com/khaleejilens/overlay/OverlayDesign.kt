@@ -135,6 +135,28 @@ class OverlayDesign(private val context: Context) {
             minHeight = dp(44f)
             setOnClickListener { onClick() }
         }
+
+    /** One action in the bubble panel: a drawn colour tile with a two-line label under it. */
+    fun iconTile(glyph: LensGlyph, label: String, onClick: () -> Unit): LinearLayout {
+        val tile = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            isClickable = true
+            isFocusable = true
+            contentDescription = label
+            setPadding(dp(4f), dp(10f), dp(4f), dp(10f))
+            setOnClickListener { onClick() }
+        }
+        tile.addView(GlyphTileView(context, this, glyph), LinearLayout.LayoutParams(dp(44f), dp(44f)))
+        val caption = textView(label, 11.5f, text).apply {
+            gravity = Gravity.CENTER
+            maxLines = 2
+            setLineSpacing(0f, 1.08f)
+            setPadding(0, dp(7f), 0, 0)
+        }
+        tile.addView(caption, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return tile
+    }
 }
 
 /** The floating lens: emerald orb, glass ring, and a small activity arc while working. */

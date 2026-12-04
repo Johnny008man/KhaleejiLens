@@ -4,6 +4,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -32,6 +34,7 @@ import com.khaleejilens.data.repository.TranslationRepository
 import com.khaleejilens.data.settings.AppSettings
 import com.khaleejilens.data.settings.SettingsRepository
 import com.khaleejilens.domain.engine.TextDiff
+import com.khaleejilens.domain.engine.TranscriptBuffer
 import com.khaleejilens.domain.model.Dialect
 import com.khaleejilens.ocr.OcrEngine
 import com.khaleejilens.util.Permissions
@@ -69,12 +72,25 @@ class OverlayService : Service() {
     private var regionView: RegionSelectorView? = null
     private var regionParams: WindowManager.LayoutParams? = null
     private var settings: AppSettings = AppSettings()
+    private var settingsLoaded = false
     private var autoJob: Job? = null
     private var lastScreenText = ""
     private var lastTranslatedText = ""
+    private var lastPairs: List<Pair<String, String>> = emptyList()
     private var busy = false
     private var screenWidth = 0
     private var screenHeight = 0
+
+    private val transcript = TranscriptBuffer()
+    private var transcriptJob: Job? = null
+    private var transcriptContainer: LinearLayout? = null
+    private var transcriptParams: WindowManager.LayoutParams? = null
+    private var transcriptList: LinearLayout? = null
+    private var transcriptScroll: ScrollView? = null
+    private var transcriptStatus: TextView? = null
+    private var transcriptScope: TextView? = null
+    private var transcriptWholeScreen = false
+    private var transcriptBusy = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -92,7 +108,12 @@ class OverlayService : Service() {
         OverlayState.setRunning(true)
 
         scope.launch {
-            settingsRepo.settings.collectLatest { updated -> settings = updated }
+            settingsRepo.settings.collectLatest { updated ->
+                settings = updated
+                val first = !settingsLoaded
+                settingsLoaded = true
+                if (!first) applyBubbleSetting(updated.bubbleEnabled)
+            }
         }
         scope.launch {
             OverlayCommands.flow.collectLatest { command ->
@@ -100,6 +121,7 @@ class OverlayService : Service() {
                     OverlayCommand.FullScreen -> captureAndTranslate(null)
                     OverlayCommand.SelectRegion -> showRegionSelector()
                     OverlayCommand.ToggleAuto -> toggleAuto()
+                    OverlayCommand.StartTranscript -> toggleTranscript()
                 }
             }
         }
@@ -118,17 +140,52 @@ class OverlayService : Service() {
             ACTION_SHOW_BUBBLE -> {
                 if (Permissions.canDrawOverlays(this)) showBubble() else toastViaCard("Overlay permission is off.")
             }
+            ACTION_START_TRANSCRIPT -> {
+                if (Permissions.canDrawOverlays(this)) {
+                    showBubble()
+                    startTranscript()
+                } else {
+                    toastViaCard(getString(R.string.overlay_permission_off))
+                }
+            }
+            ACTION_TURN_OFF_BUBBLE -> turnOffBubble()
             ACTION_STOP -> stopSelf()
         }
         return START_STICKY
     }
 
+    private fun applyBubbleSetting(enabled: Boolean) {
+        if (enabled) {
+            if (Permissions.canDrawOverlays(this)) showBubble()
+            return
+        }
+        hidePanel()
+        hideBubble()
+        if (transcriptJob?.isActive == true) {
+            updateTranscriptStatus(getString(R.string.transcript_bubble_off))
+        } else {
+            stopSelf()
+        }
+    }
+
+    private fun turnOffBubble() {
+        stopTranscript()
+        hidePanel()
+        hideBubble()
+        scope.launch {
+            settingsRepo.setBubble(false)
+            stopSelf()
+        }
+    }
+
     override fun onDestroy() {
         OverlayState.setRunning(false)
         autoJob?.cancel()
+        transcriptJob?.cancel()
         hideBubble()
         hidePanel()
         hideCard()
+        hideTranscript()
         hideRegionSelector()
         scope.cancel()
         super.onDestroy()
@@ -230,76 +287,118 @@ class OverlayService : Service() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = design.card(20f, design.background, design.border)
-            setPadding(design.dp(6f), design.dp(12f), design.dp(6f), design.dp(10f))
+            setPadding(design.dp(8f), design.dp(12f), design.dp(8f), design.dp(8f))
             elevation = design.dp(10f).toFloat()
         }
+
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(design.dp(16f), 0, design.dp(10f), design.dp(8f))
+            setPadding(design.dp(14f), 0, design.dp(8f), design.dp(6f))
         }
         val titleColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleColumn.addView(design.textView("KhaleejiLens", 15f, design.text, bold = true))
-        titleColumn.addView(
-            design.textView(
-                "${settings.targetFlag} ${settings.targetLabel} · screen lens",
-                11f,
-                design.muted,
-            ),
-        )
+        titleColumn.addView(design.textView(getString(R.string.overlay_panel_subtitle), 11f, design.muted))
         header.addView(titleColumn)
-        val close = design.textView("✕", 15f, design.muted).apply {
-            gravity = Gravity.CENTER
-            setPadding(design.dp(10f), design.dp(8f), design.dp(10f), design.dp(8f))
-            setOnClickListener { hidePanel() }
-        }
-        header.addView(close)
+        header.addView(
+            design.textView("✕", 15f, design.muted).apply {
+                gravity = Gravity.CENTER
+                setPadding(design.dp(10f), design.dp(8f), design.dp(10f), design.dp(8f))
+                setOnClickListener { hidePanel() }
+            },
+        )
         panel.addView(header)
-        panel.addView(design.divider())
 
-        panel.addView(
-            design.actionRow("Whole screen", "Read this screen and show the translation") {
+        val pair = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = design.card(14f, design.surfaceAlt, 0)
+            setPadding(design.dp(14f), design.dp(10f), design.dp(14f), design.dp(10f))
+            isClickable = true
+            setOnClickListener {
                 hidePanel()
-                if (ScreenFrames.running.value) captureAndTranslate(null) else requestCapture(OverlayCommand.FullScreen)
-            },
+                openApp()
+            }
+        }
+        pair.addView(
+            design.textView(
+                getString(R.string.overlay_pair, settings.sourceLanguage.flag + " " + settings.sourceLanguage.label, settings.targetFlag + " " + settings.targetLabel),
+                12.5f,
+                design.text,
+                bold = true,
+            ),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
         )
+        pair.addView(design.textView("›", 18f, design.muted))
         panel.addView(
-            design.actionRow("Choose an area", "Drag a box over a chat or subtitle") {
-                hidePanel()
-                if (ScreenFrames.running.value) showRegionSelector() else requestCapture(OverlayCommand.SelectRegion)
-            },
-        )
-        panel.addView(
-            design.actionRow(
-                "Auto translate",
-                if (autoJob?.isActive == true) "On · re-reads when the text changes" else "Off · watches for changes",
-            ) {
-                hidePanel()
-                if (autoJob?.isActive == true) toggleAuto() else if (ScreenFrames.running.value) toggleAuto() else requestCapture(OverlayCommand.ToggleAuto)
-            },
-        )
-        panel.addView(design.divider())
-        panel.addView(
-            design.actionRow("Open KhaleejiLens", "Wordbook, settings and key setup") {
-                hidePanel()
-                startActivity(
-                    Intent(this@OverlayService, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                )
-            },
-        )
-        panel.addView(
-            design.actionRow("Hide bubble", "Stop the overlay until you reopen it") {
-                hidePanel()
-                scope.launch { settingsRepo.setBubble(false) }
-                stopSelf()
+            pair,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(design.dp(8f), design.dp(6f), design.dp(8f), design.dp(4f))
             },
         )
 
-        val width = min(design.dp(300f), screenWidth - design.dp(24f))
+        fun tileRow(
+            leftGlyph: LensGlyph,
+            leftLabel: Int,
+            leftAction: () -> Unit,
+            rightGlyph: LensGlyph,
+            rightLabel: Int,
+            rightAction: () -> Unit,
+        ) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(
+                design.iconTile(leftGlyph, getString(leftLabel)) {
+                    hidePanel()
+                    leftAction()
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            row.addView(
+                design.iconTile(rightGlyph, getString(rightLabel)) {
+                    hidePanel()
+                    rightAction()
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            panel.addView(row)
+        }
+
+        tileRow(
+            LensGlyph.SCREEN,
+            R.string.overlay_tile_screen,
+            { if (ScreenFrames.running.value) captureAndTranslate(null) else requestCapture(OverlayCommand.FullScreen) },
+            LensGlyph.REGION,
+            R.string.overlay_tile_region,
+            { if (ScreenFrames.running.value) showRegionSelector() else requestCapture(OverlayCommand.SelectRegion) },
+        )
+        tileRow(
+            LensGlyph.TRANSCRIPT,
+            R.string.overlay_tile_transcript,
+            { toggleTranscript() },
+            LensGlyph.AUTO,
+            R.string.overlay_tile_auto,
+            { if (ScreenFrames.running.value) toggleAuto() else requestCapture(OverlayCommand.ToggleAuto) },
+        )
+        tileRow(
+            LensGlyph.COPY,
+            R.string.overlay_tile_copy,
+            { copyLastResult() },
+            LensGlyph.OPEN,
+            R.string.overlay_tile_open,
+            { openApp() },
+        )
+
+        panel.addView(design.divider())
+        panel.addView(
+            design.actionRow(getString(R.string.overlay_turn_off), getString(R.string.overlay_turn_off_note)) {
+                turnOffBubble()
+            },
+        )
+
+        val width = min(design.dp(320f), screenWidth - design.dp(20f))
         val params = WindowManager.LayoutParams(
             width,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -322,16 +421,39 @@ class OverlayService : Service() {
         }
     }
 
+    private fun copyLastResult() {
+        val text = lastPairs.joinToString("\n") { it.second }
+        if (text.isBlank()) {
+            toastViaCard(getString(R.string.overlay_copy_empty))
+            return
+        }
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
+        toastViaCard(resources.getQuantityString(R.plurals.overlay_copied, lastPairs.size, lastPairs.size))
+    }
+
+    private fun openApp() {
+        startActivity(
+            Intent(this@OverlayService, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        )
+    }
+
     private fun positionPanel() {
         val panel = panelContainer ?: return
         val params = panelParams ?: return
         val bubbleView = bubble ?: return
         val bubbleP = bubbleParams ?: return
         val width = params.width
-        val estimatedHeight = design.dp(300f)
+        val estimatedHeight = design.dp(470f)
         params.x = (bubbleP.x + bubbleView.width / 2 - width / 2).coerceIn(design.dp(8f), screenWidth - width - design.dp(8f))
         val below = bubbleP.y + bubbleView.height + design.dp(10f)
-        params.y = if (below + estimatedHeight < screenHeight) below else (bubbleP.y - estimatedHeight - design.dp(10f)).coerceAtLeast(design.dp(8f))
+        val above = bubbleP.y - estimatedHeight - design.dp(10f)
+        params.y = when {
+            below + estimatedHeight <= screenHeight - design.dp(8f) -> below
+            above >= design.dp(8f) -> above
+            else -> design.dp(8f)
+        }
         runCatching { wm.updateViewLayout(panel, params) }
     }
 
@@ -339,6 +461,252 @@ class OverlayService : Service() {
         panelContainer?.let { runCatching { wm.removeView(it) } }
         panelContainer = null
         panelParams = null
+    }
+
+    // ---------------------------------------------------------------- transcript
+
+    private fun toggleTranscript() {
+        if (transcriptJob?.isActive == true) {
+            stopTranscript()
+            toastViaCard(getString(R.string.transcript_stopped))
+            return
+        }
+        if (!ScreenFrames.running.value) {
+            requestCapture(OverlayCommand.StartTranscript)
+            return
+        }
+        startTranscript()
+    }
+
+    private fun startTranscript() {
+        if (transcriptJob?.isActive == true) return
+        hideCard()
+        transcript.clear()
+        buildTranscriptCard()
+        transcriptJob = scope.launch {
+            while (isActive) {
+                delay(TRANSCRIPT_INTERVAL_MS)
+                if (transcriptBusy) continue
+                if (!ScreenFrames.running.value) {
+                    updateTranscriptStatus(getString(R.string.transcript_waiting))
+                    continue
+                }
+                val frame = ScreenFrames.latest(6_000) ?: continue
+                val full = runCatching { frame.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: continue
+                val region = cropForReading(full)
+                val page = try {
+                    ocr.recognize(region)
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    if (region !== full) region.recycle()
+                    full.recycle()
+                }
+                val text = page?.plainText.orEmpty()
+                if (text.isBlank()) continue
+                val added = transcript.accept(text.lineSequence().toList())
+                if (added.isEmpty()) continue
+                renderTranscript()
+                transcriptBusy = true
+                try {
+                    val key = settingsRepo.readKey()
+                    if (key.isBlank()) {
+                        updateTranscriptStatus(getString(R.string.transcript_need_key))
+                        break
+                    }
+                    val result = translations.translateLines(
+                        added.map { it.source },
+                        settings.targetKey,
+                        settings.providerConfig(key),
+                    )
+                    transcript.complete(added, result)
+                } catch (e: Exception) {
+                    updateTranscriptStatus(e.message ?: getString(R.string.transcript_provider_error))
+                } finally {
+                    transcriptBusy = false
+                    renderTranscript()
+                }
+            }
+        }
+    }
+
+    private fun cropForReading(full: Bitmap): Bitmap {
+        val top = if (transcriptWholeScreen) {
+            val cardBottom = (transcriptParams?.y ?: 0) + (transcriptContainer?.height ?: 0) + design.dp(8f)
+            cardBottom.coerceIn(0, (full.height * 0.65f).toInt())
+        } else {
+            (full.height * 0.6f).toInt()
+        }.coerceIn(0, full.height - 8)
+        return runCatching { Bitmap.createBitmap(full, 0, top, full.width, full.height - top) }.getOrElse { full }
+    }
+
+    private fun stopTranscript() {
+        transcriptJob?.cancel()
+        transcriptJob = null
+        transcriptBusy = false
+        hideTranscript()
+    }
+
+    private fun buildTranscriptCard() {
+        hideTranscript()
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = design.card(20f, design.background, design.border)
+            elevation = design.dp(10f).toFloat()
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(design.dp(14f), design.dp(12f), design.dp(10f), design.dp(8f))
+        }
+        val titles = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titles.addView(design.textView(getString(R.string.transcript_title), 15f, design.text, bold = true))
+        val status = design.textView(getString(R.string.transcript_starting), 11f, design.muted).apply { maxLines = 2 }
+        titles.addView(status)
+        header.addView(titles)
+        header.addView(
+            design.textView("✕", 15f, design.muted).apply {
+                gravity = Gravity.CENTER
+                setPadding(design.dp(12f), design.dp(10f), design.dp(12f), design.dp(10f))
+                setOnClickListener { stopTranscript() }
+            },
+        )
+        card.addView(header)
+        card.addView(design.divider())
+
+        val scroll = ScrollView(this).apply { isFillViewport = false }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(design.dp(14f), design.dp(10f), design.dp(14f), design.dp(10f))
+        }
+        scroll.addView(list)
+        card.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(design.dp(10f), design.dp(8f), design.dp(10f), design.dp(2f))
+        }
+        buttons.addView(
+            design.ghostButton(getString(R.string.transcript_copy)) { copyTranscript() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = design.dp(6f) },
+        )
+        buttons.addView(
+            design.ghostButton(getString(R.string.transcript_clear)) {
+                transcript.clear()
+                renderTranscript()
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        card.addView(buttons)
+
+        val scopeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(design.dp(14f), design.dp(2f), design.dp(14f), design.dp(10f))
+        }
+        val scope = design.textView(scopeLabel(), 11f, design.accent, bold = true).apply {
+            setPadding(0, design.dp(8f), 0, design.dp(8f))
+            setOnClickListener {
+                transcriptWholeScreen = !transcriptWholeScreen
+                text = scopeLabel()
+            }
+        }
+        scopeRow.addView(scope, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(scopeRow)
+
+        transcriptContainer = card
+        transcriptList = list
+        transcriptScroll = scroll
+        transcriptStatus = status
+        transcriptScope = scope
+        val params = WindowManager.LayoutParams(
+            screenWidth - design.dp(16f),
+            min((screenHeight * 0.46f).toInt(), design.dp(360f)),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = design.dp(56f)
+        }
+        transcriptParams = params
+        wm.addView(card, params)
+        renderTranscript()
+    }
+
+    private fun scopeLabel(): String = getString(
+        if (transcriptWholeScreen) R.string.transcript_scope_whole else R.string.transcript_scope_subs,
+    )
+
+    private fun renderTranscript() {
+        val list = transcriptList ?: return
+        list.removeAllViews()
+        val lines = transcript.snapshot()
+        if (lines.isEmpty()) {
+            list.addView(design.textView(getString(R.string.transcript_empty), 12.5f, design.muted))
+            transcriptStatus?.text = getString(R.string.transcript_reading)
+            return
+        }
+        lines.forEachIndexed { index, line ->
+            val source = design.textView(line.source, 12f, design.muted)
+            source.maxLines = 3
+            list.addView(source)
+            val translation = line.translation
+            if (translation == null) {
+                list.addView(
+                    design.textView(getString(R.string.transcript_pending), 12f, design.muted).apply {
+                        setPadding(0, design.dp(3f), 0, design.dp(9f))
+                    },
+                )
+            } else {
+                val translated = if (settings.targetIsArabic) {
+                    design.arabicView(translation, 15.5f, design.accentDeep)
+                } else {
+                    design.textView(translation, 15.5f, design.accentDeep)
+                }
+                translated.textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+                translated.setPadding(0, design.dp(3f), 0, design.dp(9f))
+                list.addView(translated)
+            }
+            if (index != lines.lastIndex) list.addView(design.divider())
+        }
+        transcriptStatus?.text = resources.getQuantityString(
+            R.plurals.transcript_lines,
+            lines.size,
+            lines.size,
+            settings.targetLabel,
+        )
+        transcriptScroll?.post { transcriptScroll?.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun updateTranscriptStatus(message: String) {
+        transcriptStatus?.text = message
+    }
+
+    private fun copyTranscript() {
+        if (transcript.size == 0) {
+            toastViaCard(getString(R.string.transcript_empty))
+            return
+        }
+        val text = transcript.snapshot().joinToString("\n") { line ->
+            line.translation?.let { getString(R.string.transcript_line_pair, line.source, it) } ?: line.source
+        }
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
+        toastViaCard(resources.getQuantityString(R.plurals.transcript_copied, transcript.size, transcript.size))
+    }
+
+    private fun hideTranscript() {
+        transcriptContainer?.let { runCatching { wm.removeView(it) } }
+        transcriptContainer = null
+        transcriptParams = null
+        transcriptList = null
+        transcriptScroll = null
+        transcriptStatus = null
+        transcriptScope = null
     }
 
     // ---------------------------------------------------------------- capture
@@ -440,6 +808,7 @@ class OverlayService : Service() {
             val pairs = lines.mapIndexedNotNull { index, line ->
                 result[index + 1]?.let { line to it }
             }
+            lastPairs = pairs
             if (pairs.isEmpty()) {
                 showCard("Screen translate", emptyList(), "The model returned no usable lines for this screen.")
             } else {
@@ -713,11 +1082,15 @@ class OverlayService : Service() {
         private const val CHANNEL = "overlay_lens"
         private const val NOTIFICATION_ID = 4712
         private const val AUTO_INTERVAL_MS = 2_600L
+        private const val TRANSCRIPT_INTERVAL_MS = 2_600L
         const val ACTION_SHOW_BUBBLE = "com.khaleejilens.action.SHOW_BUBBLE"
+        const val ACTION_START_TRANSCRIPT = "com.khaleejilens.action.START_TRANSCRIPT"
+        const val ACTION_TURN_OFF_BUBBLE = "com.khaleejilens.action.TURN_OFF_BUBBLE"
         const val ACTION_STOP = "com.khaleejilens.action.STOP_OVERLAY"
 
-        fun start(context: Context) {
-            val intent = Intent(context, OverlayService::class.java).setAction(ACTION_SHOW_BUBBLE)
+        fun start(context: Context, transcript: Boolean = false) {
+            val intent = Intent(context, OverlayService::class.java)
+                .setAction(if (transcript) ACTION_START_TRANSCRIPT else ACTION_SHOW_BUBBLE)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
@@ -727,6 +1100,14 @@ class OverlayService : Service() {
 
         fun stop(context: Context) {
             context.startService(Intent(context, OverlayService::class.java).setAction(ACTION_STOP))
+        }
+
+        /** Clears the switch state and removes the bubble everywhere it is showing. */
+        fun turnOff(context: Context) {
+            if (!OverlayState.running.value) return
+            context.startService(
+                Intent(context, OverlayService::class.java).setAction(ACTION_TURN_OFF_BUBBLE),
+            )
         }
     }
 }
@@ -744,6 +1125,7 @@ sealed interface OverlayCommand {
     data object FullScreen : OverlayCommand
     data object SelectRegion : OverlayCommand
     data object ToggleAuto : OverlayCommand
+    data object StartTranscript : OverlayCommand
 }
 
 object OverlayCommands {

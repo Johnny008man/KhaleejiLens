@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
@@ -73,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -84,6 +87,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.khaleejilens.BuildConfig
+import com.khaleejilens.R
 import com.khaleejilens.data.glossary.Glossary
 import com.khaleejilens.data.provider.ModelCatalogParser
 import com.khaleejilens.data.provider.ProviderAccess
@@ -527,6 +531,19 @@ fun SettingsScreen(
                             }
                         },
                     )
+                    if (ui.settings.bubbleEnabled) {
+                        HairlineDivider()
+                        DangerActionRow(
+                            icon = Icons.Rounded.VisibilityOff,
+                            title = stringResource(R.string.settings_turn_off_bubble),
+                            subtitle = stringResource(R.string.settings_turn_off_bubble_note),
+                            actionLabel = "Turn off",
+                            onAction = {
+                                viewModel.setBubble(false)
+                                com.khaleejilens.overlay.OverlayService.turnOff(context)
+                            },
+                        )
+                    }
                     HairlineDivider()
                     SwitchRow(
                         title = "Magic Dot",
@@ -581,6 +598,56 @@ fun SettingsScreen(
                             inactiveTrackColor = palette.surfaceHigh,
                         ),
                     )
+                }
+                Spacer(Modifier.height(22.dp))
+
+                SectionLabel(stringResource(R.string.settings_transcript_title))
+                LensCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.accentSoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.Subtitles, null, tint = palette.accentDeep, modifier = Modifier.size(19.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            stringResource(R.string.settings_transcript_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textMuted,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    if (overlayGranted) {
+                        Button(
+                            onClick = {
+                                viewModel.setBubble(true)
+                                com.khaleejilens.overlay.OverlayService.start(context, transcript = true)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = palette.onAccent,
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.settings_transcript_start), style = MaterialTheme.typography.titleSmall)
+                        }
+                    } else {
+                        Text(
+                            stringResource(R.string.settings_transcript_permission),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.warning,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(22.dp))
 
@@ -860,6 +927,40 @@ private fun PermissionRow(
         } else {
             TextButton(onClick = onAction) { Text(actionLabel, color = palette.accent) }
         }
+    }
+}
+
+@Composable
+private fun DangerActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    val palette = LensTheme.palette
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(palette.danger.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = palette.danger, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = palette.text)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
+        }
+        TextButton(onClick = onAction) { Text(actionLabel, color = palette.danger) }
     }
 }
 
