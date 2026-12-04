@@ -8,6 +8,8 @@ import com.khaleejilens.data.provider.ProviderKind
 import com.khaleejilens.data.repository.ChatRepository
 import com.khaleejilens.data.settings.AppSettings
 import com.khaleejilens.data.settings.SettingsRepository
+import com.khaleejilens.domain.engine.DialectGuides
+import com.khaleejilens.domain.engine.SpeechText
 import com.khaleejilens.domain.model.Dialect
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -26,6 +28,9 @@ data class ChatLine(
     val pending: Boolean = false,
 )
 
+/** What the phone is reading right now: a chat line, or the dialect guide's sample. */
+data class SpeakRequest(val token: String, val text: String, val languageTag: String)
+
 data class ChatUiState(
     val lines: List<ChatLine> = emptyList(),
     val input: String = "",
@@ -33,6 +38,7 @@ data class ChatUiState(
     val error: String? = null,
     val settings: AppSettings = AppSettings(),
     val needsKey: Boolean = false,
+    val speaking: String? = null,
 )
 
 @HiltViewModel
@@ -46,6 +52,14 @@ class ChatViewModel @Inject constructor(
 
     private var nextId = 1L
     private var job: Job? = null
+    private var speakImpl: ((SpeakRequest, () -> Unit) -> Unit)? = null
+    private var stopImpl: (() -> Unit)? = null
+
+    /** The screen hands the ViewModel the platform voice; the ViewModel decides what to say. */
+    fun bindPlatform(speak: (SpeakRequest, () -> Unit) -> Unit, stop: () -> Unit) {
+        speakImpl = speak
+        stopImpl = stop
+    }
 
     init {
         viewModelScope.launch {
@@ -95,10 +109,57 @@ class ChatViewModel @Inject constructor(
     /** The dialect the assistant speaks in. It also moves the Translate target, so both agree. */
     fun chooseDialect(dialect: Dialect) {
         val current = _state.value.settings
-        if (current.targetLanguage == null && current.targetDialect == dialect) return
-        viewModelScope.launch {
-            runCatching { settingsRepo.setDirection(current.sourceLanguage, language = null, dialect = dialect) }
+        val unchanged = current.targetLanguage == null && current.targetDialect == dialect
+        if (!unchanged) {
+            viewModelScope.launch {
+                runCatching { settingsRepo.setDirection(current.sourceLanguage, language = null, dialect = dialect) }
+            }
         }
+        val guide = DialectGuides.of(dialect)
+        speak(TOKEN_GUIDE, guide.spokenSample(), guide.voiceTag)
+    }
+
+    fun speakGuide() {
+        val guide = DialectGuides.of(_state.value.settings.targetDialect)
+        speak(TOKEN_GUIDE, guide.spokenSample(), guide.voiceTag)
+    }
+
+    fun speakLine(line: ChatLine) {
+        if (_state.value.speaking == token(line)) {
+            stopSpeaking()
+            return
+        }
+        val guide = DialectGuides.of(_state.value.settings.targetDialect)
+        val tag = if (guide.voiceTag.startsWith("en") && SpeechText.hasArabic(line.text)) "ar" else guide.voiceTag
+        speak(token(line), line.text, tag)
+    }
+
+    fun stopSpeaking() {
+        stopImpl?.invoke()
+        _state.update { it.copy(speaking = null) }
+    }
+
+    /** "Tell me more about this dialect" — the same chat path, so it lands in the transcript. */
+    fun askAbout() {
+        send(DialectGuides.of(_state.value.settings.targetDialect).question())
+    }
+
+    private fun speak(spokenToken: String, text: String, languageTag: String) {
+        val clean = SpeechText.spoken(text)
+        if (clean.isBlank()) return
+        val impl = speakImpl ?: return
+        _state.update { it.copy(speaking = spokenToken) }
+        impl(SpeakRequest(spokenToken, clean, languageTag)) { finishedSpeaking(spokenToken) }
+    }
+
+    private fun finishedSpeaking(spokenToken: String) {
+        _state.update { if (it.speaking == spokenToken) it.copy(speaking = null) else it }
+    }
+
+    private fun token(line: ChatLine) = "line:${line.id}"
+
+    private companion object {
+        const val TOKEN_GUIDE = "guide"
     }
 
     fun send(text: String = _state.value.input) {

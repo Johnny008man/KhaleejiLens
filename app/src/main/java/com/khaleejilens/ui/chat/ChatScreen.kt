@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -29,10 +30,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.StopCircle
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -54,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
@@ -63,13 +68,24 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.khaleejilens.R
 import com.khaleejilens.data.provider.ProviderKind
+import com.khaleejilens.domain.engine.DialectGuide
+import com.khaleejilens.domain.engine.DialectGuides
+import com.khaleejilens.domain.engine.GuidePhrase
 import com.khaleejilens.domain.model.Dialect
 import com.khaleejilens.ui.components.ReadableWidth
 import com.khaleejilens.ui.theme.LensTheme
+import com.khaleejilens.util.Speech
 
 @Composable
 fun ChatScreen(vm: ChatViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        vm.bindPlatform(
+            speak = { request, onFinished -> Speech.speak(context, request.text, request.languageTag, onFinished) },
+            stop = { Speech.stop() },
+        )
+    }
     ChatScreen(
         state = state,
         onInput = vm::onInputChanged,
@@ -81,6 +97,10 @@ fun ChatScreen(vm: ChatViewModel = hiltViewModel()) {
         onRetry = vm::retry,
         onStop = vm::stop,
         onPickDialect = vm::chooseDialect,
+        onSpeakGuide = vm::speakGuide,
+        onSpeakLine = vm::speakLine,
+        onStopSpeaking = vm::stopSpeaking,
+        onAskAbout = vm::askAbout,
     )
 }
 
@@ -96,9 +116,14 @@ fun ChatScreen(
     onRetry: () -> Unit = {},
     onStop: () -> Unit = {},
     onPickDialect: (Dialect) -> Unit = {},
+    onSpeakGuide: () -> Unit = {},
+    onSpeakLine: (ChatLine) -> Unit = {},
+    onStopSpeaking: () -> Unit = {},
+    onAskAbout: () -> Unit = {},
 ) {
     val palette = LensTheme.palette
     val listState = rememberLazyListState()
+    val guide = DialectGuides.of(state.settings.targetDialect)
 
     LaunchedEffect(state.lines.size) {
         if (state.lines.isNotEmpty()) runCatching { listState.animateScrollToItem(state.lines.lastIndex) }
@@ -123,6 +148,13 @@ fun ChatScreen(
                 onPickDialect = onPickDialect,
             )
 
+            GuideBar(
+                guide = guide,
+                speaking = state.speaking == GUIDE_TOKEN,
+                onSpeak = { if (state.speaking == GUIDE_TOKEN) onStopSpeaking() else onSpeakGuide() },
+                onAsk = onAskAbout,
+            )
+
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (state.lines.isEmpty()) {
                     EmptyChat(onSuggestion = onSuggestion)
@@ -142,7 +174,11 @@ fun ChatScreen(
                             when {
                                 line.fromUser -> UserBubble(line.text)
                                 line.pending -> ThinkingBubble()
-                                else -> AssistantBubble(line.text)
+                                else -> AssistantBubble(
+                                    text = line.text,
+                                    speaking = state.speaking == "line:${line.id}",
+                                    onSpeak = { onSpeakLine(line) },
+                                )
                             }
                         }
                     }
@@ -404,7 +440,7 @@ private fun UserBubble(text: String) {
 }
 
 @Composable
-private fun AssistantBubble(text: String) {
+private fun AssistantBubble(text: String, speaking: Boolean, onSpeak: () -> Unit) {
     val palette = LensTheme.palette
     val clipboard = LocalClipboardManager.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
@@ -416,6 +452,14 @@ private fun AssistantBubble(text: String) {
             Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 4.dp)) {
                 Text(text, style = MaterialTheme.typography.bodyLarge, color = palette.text)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    IconButton(onClick = onSpeak, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            if (speaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp,
+                            stringResource(if (speaking) R.string.chat_guide_stop_speaking else R.string.chat_speak_reply),
+                            tint = if (speaking) palette.accent else palette.textMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                     IconButton(
                         onClick = { clipboard.setText(AnnotatedString(text)) },
                         modifier = Modifier.size(32.dp),
@@ -504,3 +548,127 @@ private fun InputBar(
     }
 }
 
+
+private const val GUIDE_TOKEN = "guide"
+
+/**
+ * The dialect strip under the header: one line, always visible, so choosing a dialect leaves proof
+ * on the screen. Tapping it opens the greeting, the reply to give, phrases and the country tips.
+ */
+@Composable
+private fun GuideBar(
+    guide: DialectGuide,
+    speaking: Boolean,
+    onSpeak: () -> Unit,
+    onAsk: () -> Unit,
+) {
+    val palette = LensTheme.palette
+    var open by remember { mutableStateOf(false) }
+    Surface(
+        color = palette.surface,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .border(1.dp, palette.border, RoundedCornerShape(14.dp)),
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(guide.dialect.flag, style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.width(6.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.chat_guide),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.text,
+                    )
+                    Text(
+                        guide.country,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = onSpeak, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        if (speaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp,
+                        stringResource(if (speaking) R.string.chat_guide_stop_speaking else R.string.chat_guide_hear),
+                        tint = if (speaking) palette.accent else palette.textMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(onClick = { open = !open }, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        stringResource(R.string.chat_guide),
+                        tint = palette.textMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            if (open) {
+                Column(
+                    Modifier
+                        .heightIn(max = 300.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(top = 6.dp),
+                ) {
+                    GuideLine(stringResource(R.string.chat_guide_greeting), guide.greeting)
+                    Spacer(Modifier.height(6.dp))
+                    GuideLine(stringResource(R.string.chat_guide_reply), guide.reply)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        stringResource(R.string.chat_guide_phrases),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.accentDeep,
+                    )
+                    guide.phrases.forEach { phrase ->
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(phrase.arabic, style = MaterialTheme.typography.bodyLarge, color = palette.text)
+                                Text(
+                                    "${phrase.arabizi} · ${phrase.english}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.textMuted,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        stringResource(R.string.chat_guide_tips),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.accentDeep,
+                    )
+                    guide.tips.forEach { tip ->
+                        Text(
+                            "• $tip",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textMuted,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = onAsk, modifier = Modifier.padding(0.dp)) {
+                        Text(stringResource(R.string.chat_guide_ask), color = palette.accentDeep)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideLine(label: String, phrase: GuidePhrase) {
+    val palette = LensTheme.palette
+    Column(Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = palette.textMuted)
+        Text(phrase.arabic, style = MaterialTheme.typography.titleMedium, color = palette.text)
+        Text(
+            "${phrase.arabizi} · ${phrase.english}",
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textMuted,
+        )
+    }
+}

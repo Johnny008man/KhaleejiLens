@@ -107,4 +107,13 @@
     <string name="chat_stop">إيقاف</string>
     <string name="chat_dialect">لهجة الرد</string>
     <string name="chat_switch_ai">تبديل شركة الذكاء الاصطناعي</string>
+    <string name="chat_guide">دليل اللهجة والنصائح</string>
+    <string name="chat_guide_greeting">التحية</string>
+    <string name="chat_guide_reply">الرد</string>
+    <string name="chat_guide_phrases">عبارات مفيدة</string>
+    <string name="chat_guide_tips">نصائح</string>
+    <string name="chat_guide_hear">اسمعها</string>
+    <string name="chat_guide_stop_speaking">إيقاف النطق</string>
+    <string name="chat_guide_ask">اسأل الذكاء الاصطناعي عن هذه اللهجة</string>
+    <string name="chat_speak_reply">انطق هذا الرد</string>
 </resources>

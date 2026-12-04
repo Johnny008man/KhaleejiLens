@@ -95,4 +95,13 @@
     <string name="chat_stop">Stop</string>
     <string name="chat_dialect">Answer dialect</string>
     <string name="chat_switch_ai">Switch AI company</string>
+    <string name="chat_guide">Dialect guide and tips</string>
+    <string name="chat_guide_greeting">Greeting</string>
+    <string name="chat_guide_reply">Reply</string>
+    <string name="chat_guide_phrases">Useful phrases</string>
+    <string name="chat_guide_tips">Tips</string>
+    <string name="chat_guide_hear">Hear it</string>
+    <string name="chat_guide_stop_speaking">Stop speaking</string>
+    <string name="chat_guide_ask">Ask the AI about this dialect</string>
+    <string name="chat_speak_reply">Speak this reply</string>
 </resources>
