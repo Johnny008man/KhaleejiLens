@@ -20,6 +20,11 @@ object ChatPrompt {
             appendLine("Gulf dialects the app handles: $dialects, plus Modern Standard Arabic and English.")
             appendLine("World languages it handles: $languages, from English, Hindi, Urdu, Tagalog, Malayalam, Amharic, Somali and Nepali to French, Spanish, Mandarin and Japanese.")
             appendLine("The user's current target is ${settings.targetLabel}${if (settings.targetIsArabic) " (${settings.targetNative})" else ""}.")
+            if (settings.targetLanguage == null) {
+                appendLine("Answer in ${settings.targetDialect.labelEn} dialect: use that dialect's own words, grammar, particles and greetings even when the question is in English, and keep a short plain-English gloss beside the Arabic so the user understands.")
+            } else {
+                appendLine("Answer in ${settings.targetLabel}, with the Gulf dialect wording alongside when the user asks about Khaleeji speech.")
+            }
             appendLine()
             appendLine("How to answer:")
             appendLine("- Reply in the language the user wrote in. Arabic question, Arabic answer.")

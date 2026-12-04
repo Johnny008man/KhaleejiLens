@@ -63,6 +63,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.khaleejilens.R
 import com.khaleejilens.data.provider.ProviderKind
+import com.khaleejilens.domain.model.Dialect
 import com.khaleejilens.ui.components.ReadableWidth
 import com.khaleejilens.ui.theme.LensTheme
 
@@ -79,6 +80,7 @@ fun ChatScreen(vm: ChatViewModel = hiltViewModel()) {
         onPickProvider = vm::chooseProvider,
         onRetry = vm::retry,
         onStop = vm::stop,
+        onPickDialect = vm::chooseDialect,
     )
 }
 
@@ -93,6 +95,7 @@ fun ChatScreen(
     onPickProvider: (ProviderKind) -> Unit = {},
     onRetry: () -> Unit = {},
     onStop: () -> Unit = {},
+    onPickDialect: (Dialect) -> Unit = {},
 ) {
     val palette = LensTheme.palette
     val listState = rememberLazyListState()
@@ -112,11 +115,12 @@ fun ChatScreen(
         ) {
             ChatHeader(
                 provider = state.settings.provider,
-                model = state.settings.model,
                 saved = state.settings.savedProviders,
+                dialect = state.settings.targetDialect,
                 canClear = state.lines.isNotEmpty(),
                 onClear = onClear,
                 onPickProvider = onPickProvider,
+                onPickDialect = onPickDialect,
             )
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -197,77 +201,143 @@ fun ChatScreen(
 @Composable
 private fun ChatHeader(
     provider: ProviderKind,
-    model: String,
     saved: Set<ProviderKind>,
+    dialect: Dialect,
     canClear: Boolean,
     onClear: () -> Unit,
+    onPickProvider: (ProviderKind) -> Unit,
+    onPickDialect: (Dialect) -> Unit,
+) {
+    val palette = LensTheme.palette
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.chat_title), style = MaterialTheme.typography.headlineSmall, color = palette.text)
+                Text(
+                    stringResource(R.string.chat_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (canClear) {
+                IconButton(onClick = onClear) {
+                    Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.chat_clear), tint = palette.textMuted)
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DialectChip(dialect, onPickDialect)
+            Spacer(Modifier.width(8.dp))
+            ProviderChip(provider, saved, onPickProvider)
+        }
+    }
+}
+
+/** The dialect the assistant answers in; tapping lists every dialect the app ships. */
+@Composable
+private fun DialectChip(dialect: Dialect, onPick: (Dialect) -> Unit) {
+    val palette = LensTheme.palette
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Surface(color = palette.accentSoft, shape = RoundedCornerShape(50), onClick = { open = true }) {
+            Row(
+                Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(dialect.flag, style = MaterialTheme.typography.labelSmall)
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    dialect.labelEn,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.accentDeep,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 104.dp),
+                )
+                Icon(
+                    Icons.Rounded.ExpandMore,
+                    stringResource(R.string.chat_dialect),
+                    tint = palette.accentDeep,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Dialect.entries.forEach { entry ->
+                DropdownMenuItem(
+                    text = { Text("${entry.flag}  ${entry.labelEn}") },
+                    onClick = {
+                        open = false
+                        onPick(entry)
+                    },
+                    trailingIcon = if (entry == dialect) {
+                        { Icon(Icons.Rounded.Check, null, tint = palette.accent) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProviderChip(
+    provider: ProviderKind,
+    saved: Set<ProviderKind>,
     onPickProvider: (ProviderKind) -> Unit,
 ) {
     val palette = LensTheme.palette
     var menu by remember { mutableStateOf(false) }
     val switchable = saved.any { it != provider }
-    Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.chat_title), style = MaterialTheme.typography.headlineSmall, color = palette.text)
-            Text(
-                stringResource(R.string.chat_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.textMuted,
-            )
-        }
-        Box {
-            Surface(
-                color = palette.surfaceAlt,
-                shape = RoundedCornerShape(50),
-                onClick = { if (switchable) menu = true },
+    Box {
+        Surface(
+            color = palette.surfaceAlt,
+            shape = RoundedCornerShape(50),
+            onClick = { if (switchable) menu = true },
+        ) {
+            Row(
+                Modifier.padding(start = 10.dp, end = if (switchable) 6.dp else 10.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    Modifier.padding(start = 10.dp, end = if (switchable) 6.dp else 10.dp, top = 5.dp, bottom = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(palette.success))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (model.isBlank()) provider.shortName else "${provider.shortName} · $model",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 168.dp),
-                    )
-                    if (switchable) {
-                        Icon(
-                            Icons.Rounded.ExpandMore,
-                            stringResource(R.string.chat_switch_ai),
-                            tint = palette.textMuted,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                saved.sortedBy { it.shortName }.forEach { kind ->
-                    DropdownMenuItem(
-                        text = { Text(kind.shortName) },
-                        onClick = {
-                            menu = false
-                            onPickProvider(kind)
-                        },
-                        trailingIcon = if (kind == provider) {
-                            { Icon(Icons.Rounded.Check, null, tint = palette.accent) }
-                        } else {
-                            null
-                        },
+                Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(palette.success))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    provider.shortName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textMuted,
+                    maxLines = 1,
+                )
+                if (switchable) {
+                    Icon(
+                        Icons.Rounded.ExpandMore,
+                        stringResource(R.string.chat_switch_ai),
+                        tint = palette.textMuted,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
         }
-        if (canClear) {
-            IconButton(onClick = onClear) {
-                Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.chat_clear), tint = palette.textMuted)
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            saved.sortedBy { it.shortName }.forEach { kind ->
+                DropdownMenuItem(
+                    text = { Text(kind.shortName) },
+                    onClick = {
+                        menu = false
+                        onPickProvider(kind)
+                    },
+                    trailingIcon = if (kind == provider) {
+                        { Icon(Icons.Rounded.Check, null, tint = palette.accent) }
+                    } else {
+                        null
+                    },
+                )
             }
         }
     }

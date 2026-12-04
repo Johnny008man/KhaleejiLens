@@ -105,5 +105,6 @@
     <string name="chat_dismiss">إغلاق</string>
     <string name="chat_retry">إعادة المحاولة</string>
     <string name="chat_stop">إيقاف</string>
+    <string name="chat_dialect">لهجة الرد</string>
     <string name="chat_switch_ai">تبديل شركة الذكاء الاصطناعي</string>
 </resources>

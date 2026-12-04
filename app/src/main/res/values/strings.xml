@@ -93,5 +93,6 @@
     <string name="chat_dismiss">Dismiss</string>
     <string name="chat_retry">Retry</string>
     <string name="chat_stop">Stop</string>
+    <string name="chat_dialect">Answer dialect</string>
     <string name="chat_switch_ai">Switch AI company</string>
 </resources>

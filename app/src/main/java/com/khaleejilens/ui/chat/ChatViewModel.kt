@@ -8,6 +8,7 @@ import com.khaleejilens.data.provider.ProviderKind
 import com.khaleejilens.data.repository.ChatRepository
 import com.khaleejilens.data.settings.AppSettings
 import com.khaleejilens.data.settings.SettingsRepository
+import com.khaleejilens.domain.model.Dialect
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -88,6 +89,15 @@ class ChatViewModel @Inject constructor(
         if (kind == _state.value.settings.provider) return
         viewModelScope.launch {
             runCatching { settingsRepo.setProvider(kind) }
+        }
+    }
+
+    /** The dialect the assistant speaks in. It also moves the Translate target, so both agree. */
+    fun chooseDialect(dialect: Dialect) {
+        val current = _state.value.settings
+        if (current.targetLanguage == null && current.targetDialect == dialect) return
+        viewModelScope.launch {
+            runCatching { settingsRepo.setDirection(current.sourceLanguage, language = null, dialect = dialect) }
         }
     }
 
