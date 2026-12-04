@@ -37,3 +37,26 @@ Gulf pack was hardcoded for every target.
 
 **Consequence:** The result screen can group and label alternatives without trusting model
 wording, and adding a dialect pack is adding one JSON file under `assets/prompts/dialects/`.
+
+## 2026-12-03 — One responsive column, wrapping chips, and cost badges on every provider
+
+**Context:** A 360 dp screenshot showed four squeezed rows: the "translate into" card cut to
+"Emir… / United …", gender chips clipped at the card edge, the result card's confidence badge
+collapsed into a one-letter column, and the view chips (Dialect / Harakat / Arabizi / MSA) cut
+off. All four came from layout, not data: a fixed 50/50 row, chip rows that scrolled instead of
+wrapping, and a trailing badge measured before a long unbounded `Text`.
+
+**Decision:** `ReadableWidth` (680 dp) in `ui/components/Common.kt` caps and centres the
+Translate, Wordbook and Settings `LazyColumn`s (`wrapContentWidth(CenterHorizontally)` then
+`widthIn`), so phones are full width and tablets/landscape do not stretch rows. The source and
+target selectors stack below 420 dp (`BoxWithConstraints`) and sit 0.38/0.62 side by side above
+it. Every chip group uses `FlowRow`, and in a `Row` a long label takes `Modifier.weight(1f)` so
+trailing chips keep their intrinsic width.
+
+`ProviderKind.access` returns a `ProviderAccess` (Free, Free tier, Paid, Local, Your key) shown
+as a pill beside each company in Settings, and `ProviderKind.sampleTitle` names a model under it;
+OpenRouter ids ending in `:free` get a Free badge in the model list. A new enum entry must be
+added to the `when` in `access`, which the compiler enforces.
+
+**Consequence:** Adding a screen means wrapping its list in `ReadableWidth` and using `FlowRow`,
+not a scrolling chip row; the cost of a company is visible before a key is entered.

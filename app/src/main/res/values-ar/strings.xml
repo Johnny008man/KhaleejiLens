@@ -60,8 +60,9 @@
     <string name="transcript_pending">يترجم…</string>
     <string name="transcript_copy">انسخ الكل</string>
     <string name="transcript_clear">امسح</string>
-    <string name="transcript_scope_subs">القراءة: الترجمة النصية أسفل الشاشة · اضغط للشاشة كلها</string>
-    <string name="transcript_scope_whole">القراءة: الشاشة كلها · اضغط للترجمة النصية فقط</string>
+    <string name="transcript_scope_subs">القراءة: الترجمة النصية أسفل الشاشة · اضغط للشاشة كلها · اسحب الشريط العلوي للتحريك والزاوية لتغيير الحجم</string>
+    <string name="transcript_scope_whole">القراءة: الشاشة كلها · اضغط للترجمة النصية فقط · اسحب الشريط العلوي للتحريك والزاوية لتغيير الحجم</string>
+    <string name="transcript_resize">تغيير حجم بطاقة النص</string>
     <plurals name="transcript_lines">
         <item quantity="one">%1$d سطر · %2$s</item>
         <item quantity="two">سطران · %2$s</item>

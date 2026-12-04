@@ -17,6 +17,8 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 
+import com.khaleejilens.R
+
 /**
  * Overlay widgets are plain views on purpose: they live in WindowManager windows owned by services,
  * with no Activity lifecycle, so ComposeView would need lifecycle plumbing for no gain.
@@ -297,4 +299,30 @@ class RegionSelectorView(context: Context, private val design: OverlayDesign) : 
 internal fun TextView.applySingleLine() {
     maxLines = 1
     ellipsize = TextUtils.TruncateAt.END
+}
+
+/** Three diagonal strokes in the card corner; the service turns its drag into a new card size. */
+class ResizeGripView(context: Context, private val design: OverlayDesign) : View(context) {
+
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = design.muted
+        style = Paint.Style.STROKE
+        strokeWidth = design.dp(1.4f).toFloat()
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    init {
+        isClickable = true
+        contentDescription = context.getString(R.string.transcript_resize)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val base = (minOf(width, height) - design.dp(4f)).toFloat()
+        val step = design.dp(5f).toFloat()
+        val length = design.dp(7f).toFloat()
+        repeat(3) { index ->
+            val edge = base - index * step
+            canvas.drawLine(edge - length, edge, edge, edge - length, stroke)
+        }
+    }
 }

@@ -87,10 +87,21 @@ class TranslationRepository @Inject constructor(
     ): Map<Int, String> {
         if (lines.isEmpty()) return emptyMap()
         val (dialect, language) = resolveTarget(targetId)
-        val system = if (language != null) {
-            PromptBuilder.screenSystem(language, "detect per line")
+        val joined = lines.joinToString(" ")
+        val hint = if (com.khaleejilens.domain.engine.ScriptDetector.hasArabic(joined)) {
+            "Arabic script on screen; decide the spoken variety from the wording once, not per line"
         } else {
-            PromptBuilder.screenSystem(dialect, "detect per line")
+            "Latin script on screen; decide the language once and keep it for the whole batch"
+        }
+        val glossary = if (language == null) {
+            com.khaleejilens.data.glossary.Glossary.forText(joined, dialect.id, 12)
+        } else {
+            emptyList()
+        }
+        val system = if (language != null) {
+            PromptBuilder.screenSystem(language, hint, glossary)
+        } else {
+            PromptBuilder.screenSystem(dialect, hint, glossary)
         }
         val user = PromptBuilder.screenUser(lines)
         return lastCall.withLock {

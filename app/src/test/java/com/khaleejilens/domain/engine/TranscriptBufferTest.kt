@@ -77,4 +77,47 @@ class TranscriptBufferTest {
         buffer.clear()
         assertTrue(buffer.snapshot().isEmpty())
     }
+
+    @Test
+    fun `a line that never leaves the screen is dropped as chrome`() {
+        val buffer = TranscriptBuffer(staticAfterPolls = 4)
+        buffer.accept(listOf("Watch the next episode"))
+        repeat(3) { assertTrue(buffer.hold(listOf("Watch the next episode")).isEmpty()) }
+        val dropped = buffer.hold(listOf("Watch the next episode"))
+        assertEquals(listOf("Watch the next episode"), dropped.map { it.source })
+        assertTrue(buffer.snapshot().isEmpty())
+    }
+
+    @Test
+    fun `a caption that changes between polls is kept`() {
+        val buffer = TranscriptBuffer(staticAfterPolls = 3)
+        buffer.accept(listOf("First caption"))
+        repeat(4) {
+            buffer.accept(listOf("caption number $it"))
+            assertTrue(buffer.hold(listOf("caption number $it")).isEmpty())
+        }
+        assertTrue(buffer.snapshot().any { it.source == "First caption" })
+    }
+
+    @Test
+    fun `hold forgets a line once it leaves the screen`() {
+        val buffer = TranscriptBuffer(staticAfterPolls = 3)
+        buffer.accept(listOf("Something said"))
+        repeat(2) { buffer.hold(listOf("Something said")) }
+        buffer.hold(listOf("different words now"))
+        repeat(2) { buffer.hold(listOf("Something said")) }
+        assertEquals(1, buffer.size)
+    }
+
+    @Test
+    fun `a line the model keeps skipping counts its attempts`() {
+        val buffer = TranscriptBuffer()
+        val line = buffer.accept(listOf("Something said")).single()
+        buffer.complete(listOf(line), emptyMap())
+        assertEquals(1, line.attempts)
+        assertNull(line.translation)
+        buffer.complete(listOf(line), mapOf(1 to "شيء ما قيل"))
+        assertEquals("شيء ما قيل", line.translation)
+        assertEquals(1, line.attempts)
+    }
 }

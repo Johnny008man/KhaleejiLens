@@ -236,24 +236,36 @@ object PromptBuilder {
         return sb.toString()
     }
 
-    fun screenSystem(target: Dialect, sourceLanguageHint: String): String =
-        screenSystem(target.labelEn, target.labelAr, sourceLanguageHint)
+    fun screenSystem(target: Dialect, sourceLanguageHint: String, glossary: List<GlossaryHit> = emptyList()): String =
+        screenSystem(target.labelEn, target.labelAr, sourceLanguageHint, glossary)
 
-    fun screenSystem(target: Language, sourceLanguageHint: String): String =
-        screenSystem(target.labelEn, target.native, sourceLanguageHint)
+    fun screenSystem(target: Language, sourceLanguageHint: String, glossary: List<GlossaryHit> = emptyList()): String =
+        screenSystem(target.labelEn, target.native, sourceLanguageHint, glossary)
 
-    private fun screenSystem(targetEn: String, targetNative: String, sourceLanguageHint: String): String {
-        return """
-            You are KhaleejiLens Screen, an on-screen translator.
-            Translate each numbered line into $targetEn ($targetNative).
-            Rules:
-            - Return one translation per input line, keyed by the same index i.
-            - Translate UI labels, chat messages, subtitles and menus naturally; do not transliterate proper nouns, numbers, prices or codes.
-            - If a line is already in the target dialect, or is a name, number or emoji only, omit it.
-            - Keep translations short enough to fit the same space on screen.
-            - Source hint: $sourceLanguageHint.
-            Output exactly one JSON object: {"lines":[{"i":1,"t":"translated line"}]}. No markdown, no prose.
-        """.trimIndent()
+    private fun screenSystem(
+        targetEn: String,
+        targetNative: String,
+        sourceLanguageHint: String,
+        glossary: List<GlossaryHit>,
+    ): String {
+        val sb = StringBuilder()
+        sb.appendLine("You are KhaleejiLens Screen, an on-screen translator.")
+        sb.appendLine("Translate each numbered line into $targetEn ($targetNative).")
+        sb.appendLine("Rules:")
+        sb.appendLine("- Return one translation per input line, keyed by the same index i.")
+        sb.appendLine("- The lines are consecutive captions of one video: keep names, terms and pronouns translated the same way in every line, and never merge or split lines.")
+        sb.appendLine("- Translate UI labels, chat messages, subtitles and menus naturally; do not transliterate proper nouns, numbers, prices or codes.")
+        sb.appendLine("- If a line is already in the target dialect, or is a name, number or emoji only, omit it.")
+        sb.appendLine("- Keep translations short enough to fit the same space on screen.")
+        sb.appendLine("- Source hint: $sourceLanguageHint.")
+        if (glossary.isNotEmpty()) {
+            sb.appendLine("GLOSSARY (ground truth, apply when a row matches):")
+            glossary.take(12).forEach { hit ->
+                sb.appendLine("- ${hit.english} → ${hit.arabic} (${hit.arabizi}) [${hit.dialects.joinToString(", ")}]")
+            }
+        }
+        sb.append("Output exactly one JSON object: {\"lines\":[{\"i\":1,\"t\":\"translated line\"}]}. No markdown, no prose.")
+        return sb.toString()
     }
 
     fun screenUser(lines: List<String>): String {

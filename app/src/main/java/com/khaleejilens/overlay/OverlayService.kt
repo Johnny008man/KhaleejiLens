@@ -16,6 +16,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.MotionEvent
@@ -33,6 +34,8 @@ import com.khaleejilens.data.provider.ProviderException
 import com.khaleejilens.data.repository.TranslationRepository
 import com.khaleejilens.data.settings.AppSettings
 import com.khaleejilens.data.settings.SettingsRepository
+import com.khaleejilens.domain.engine.CaptionFilter
+import com.khaleejilens.domain.engine.CaptionSpan
 import com.khaleejilens.domain.engine.TextDiff
 import com.khaleejilens.domain.engine.TranscriptBuffer
 import com.khaleejilens.domain.model.Dialect
@@ -91,6 +94,11 @@ class OverlayService : Service() {
     private var transcriptScope: TextView? = null
     private var transcriptWholeScreen = false
     private var transcriptBusy = false
+    private var transcriptRetryAt = 0L
+    private var transcriptPosX = -1
+    private var transcriptPosY = -1
+    private var transcriptWidth = -1
+    private var transcriptHeight = -1
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -482,6 +490,7 @@ class OverlayService : Service() {
         if (transcriptJob?.isActive == true) return
         hideCard()
         transcript.clear()
+        transcriptRetryAt = 0L
         buildTranscriptCard()
         transcriptJob = scope.launch {
             while (isActive) {
@@ -494,6 +503,8 @@ class OverlayService : Service() {
                 val frame = ScreenFrames.latest(6_000) ?: continue
                 val full = runCatching { frame.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: continue
                 val region = cropForReading(full)
+                val regionWidth = region.width
+                val regionHeight = region.height
                 val page = try {
                     ocr.recognize(region)
                 } catch (_: Exception) {
@@ -502,10 +513,24 @@ class OverlayService : Service() {
                     if (region !== full) region.recycle()
                     full.recycle()
                 }
-                val text = page?.plainText.orEmpty()
-                if (text.isBlank()) continue
-                val added = transcript.accept(text.lineSequence().toList())
-                if (added.isEmpty()) continue
+                val lines = page?.lines.orEmpty()
+                val pruned = transcript.hold(lines.map { it.text })
+                val picked = CaptionFilter.select(
+                    lines.map { CaptionSpan(it.text, it.box.top, it.box.bottom, it.box.left, it.box.right) },
+                    regionWidth,
+                    regionHeight,
+                    transcriptWholeScreen,
+                )
+                val added = transcript.accept(picked)
+                // A line whose translation failed last time is tried again on the next poll, so a
+                // single dropped answer does not leave a caption sitting in the source language.
+                val pending = transcript.snapshot()
+                    .filter { it.translation == null && it.attempts < 2 }
+                    .takeLast(6)
+                if (pending.isEmpty() || SystemClock.elapsedRealtime() < transcriptRetryAt) {
+                    if (added.isNotEmpty() || pruned.isNotEmpty()) renderTranscript()
+                    continue
+                }
                 renderTranscript()
                 transcriptBusy = true
                 try {
@@ -515,13 +540,17 @@ class OverlayService : Service() {
                         break
                     }
                     val result = translations.translateLines(
-                        added.map { it.source },
+                        pending.map { it.source },
                         settings.targetKey,
                         settings.providerConfig(key),
                     )
-                    transcript.complete(added, result)
+                    if (result.isEmpty() && added.isNotEmpty()) {
+                        updateTranscriptStatus(getString(R.string.transcript_provider_error))
+                    }
+                    transcript.complete(pending, result)
                 } catch (e: Exception) {
                     updateTranscriptStatus(e.message ?: getString(R.string.transcript_provider_error))
+                    transcriptRetryAt = SystemClock.elapsedRealtime() + RETRY_BACKOFF_MS
                 } finally {
                     transcriptBusy = false
                     renderTranscript()
@@ -530,14 +559,17 @@ class OverlayService : Service() {
         }
     }
 
+    /**
+     * The subtitle band of the player, not the whole bottom of the screen: the navigation bar,
+     * the control row and the ad cards above the caption line are left out so OCR does not read
+     * them. "The whole screen" keeps everything below this card.
+     */
     private fun cropForReading(full: Bitmap): Bitmap {
-        val top = if (transcriptWholeScreen) {
-            val cardBottom = (transcriptParams?.y ?: 0) + (transcriptContainer?.height ?: 0) + design.dp(8f)
-            cardBottom.coerceIn(0, (full.height * 0.65f).toInt())
-        } else {
-            (full.height * 0.6f).toInt()
-        }.coerceIn(0, full.height - 8)
-        return runCatching { Bitmap.createBitmap(full, 0, top, full.width, full.height - top) }.getOrElse { full }
+        val cardBottom = (transcriptParams?.y ?: 0) + (transcriptContainer?.height ?: 0) + design.dp(8f)
+        val band = CaptionFilter.readingBand(full.height, cardBottom, transcriptWholeScreen)
+        val top = band.first
+        val height = band.last - top
+        return runCatching { Bitmap.createBitmap(full, 0, top, full.width, height) }.getOrElse { full }
     }
 
     private fun stopTranscript() {
@@ -554,10 +586,20 @@ class OverlayService : Service() {
             background = design.card(20f, design.background, design.border)
             elevation = design.dp(10f).toFloat()
         }
+        val handle = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, design.dp(9f), 0, design.dp(3f))
+        }
+        handle.addView(
+            View(this).apply { background = design.pill(design.alpha(design.muted, 0.7f)) },
+            LinearLayout.LayoutParams(design.dp(44f), design.dp(4f)),
+        )
+        card.addView(handle)
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(design.dp(14f), design.dp(12f), design.dp(10f), design.dp(8f))
+            setPadding(design.dp(14f), design.dp(4f), design.dp(10f), design.dp(8f))
         }
         val titles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -617,22 +659,116 @@ class OverlayService : Service() {
         scopeRow.addView(scope, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         card.addView(scopeRow)
 
+        val gripRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, 0, design.dp(8f), design.dp(6f))
+        }
+        val grip = ResizeGripView(this, design)
+        gripRow.addView(grip, LinearLayout.LayoutParams(design.dp(44f), design.dp(44f)))
+        card.addView(gripRow)
+
         transcriptContainer = card
         transcriptList = list
         transcriptScroll = scroll
         transcriptStatus = status
         transcriptScope = scope
+
+        val minCardWidth = design.dp(200f)
+        val minCardHeight = design.dp(200f)
+        val maxCardHeight = (screenHeight * 0.85f).toInt()
+        val cardWidth = if (transcriptWidth > 0) {
+            transcriptWidth.coerceIn(minCardWidth, screenWidth)
+        } else {
+            screenWidth - design.dp(16f)
+        }
+        val cardHeight = if (transcriptHeight > 0) {
+            transcriptHeight.coerceIn(minCardHeight, maxCardHeight)
+        } else {
+            min((screenHeight * 0.46f).toInt(), design.dp(360f))
+        }
         val params = WindowManager.LayoutParams(
-            screenWidth - design.dp(16f),
-            min((screenHeight * 0.46f).toInt(), design.dp(360f)),
+            cardWidth,
+            cardHeight,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = design.dp(56f)
+            gravity = Gravity.TOP or Gravity.START
+            x = if (transcriptPosX >= 0) {
+                transcriptPosX.coerceIn(0, (screenWidth - cardWidth).coerceAtLeast(0))
+            } else {
+                ((screenWidth - cardWidth) / 2).coerceAtLeast(0)
+            }
+            y = if (transcriptPosY >= 0) {
+                transcriptPosY.coerceIn(0, (screenHeight - cardHeight).coerceAtLeast(0))
+            } else {
+                design.dp(56f)
+            }
         }
         transcriptParams = params
+
+        var grabX = 0
+        var grabY = 0
+        val drag = View.OnTouchListener { _, event ->
+            val current = transcriptParams
+            val container = transcriptContainer
+            if (current == null || container == null) return@OnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    grabX = current.x - event.rawX.toInt()
+                    grabY = current.y - event.rawY.toInt()
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val maxX = (screenWidth - container.width).coerceAtLeast(0)
+                    val maxY = (screenHeight - container.height).coerceAtLeast(0)
+                    current.x = (event.rawX.toInt() + grabX).coerceIn(0, maxX)
+                    current.y = (event.rawY.toInt() + grabY).coerceIn(0, maxY)
+                    transcriptPosX = current.x
+                    transcriptPosY = current.y
+                    runCatching { wm.updateViewLayout(container, current) }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+        handle.setOnTouchListener(drag)
+        titles.setOnTouchListener(drag)
+
+        var sizeX = 0f
+        var sizeY = 0f
+        var sizeW = 0
+        var sizeH = 0
+        val resize = View.OnTouchListener { _, event ->
+            val current = transcriptParams
+            val container = transcriptContainer
+            if (current == null || container == null) return@OnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sizeX = event.rawX
+                    sizeY = event.rawY
+                    sizeW = current.width
+                    sizeH = current.height
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val maxWidth = (screenWidth - current.x).coerceAtLeast(minCardWidth)
+                    val maxHeight = (screenHeight - current.y).coerceAtLeast(minCardHeight)
+                    current.width = (sizeW + (event.rawX - sizeX).toInt()).coerceIn(minCardWidth, maxWidth)
+                    current.height = (sizeH + (event.rawY - sizeY).toInt()).coerceIn(minCardHeight, maxHeight)
+                    transcriptWidth = current.width
+                    transcriptHeight = current.height
+                    runCatching { wm.updateViewLayout(container, current) }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+        grip.setOnTouchListener(resize)
+
         wm.addView(card, params)
         renderTranscript()
     }
@@ -1082,7 +1218,12 @@ class OverlayService : Service() {
         private const val CHANNEL = "overlay_lens"
         private const val NOTIFICATION_ID = 4712
         private const val AUTO_INTERVAL_MS = 2_600L
-        private const val TRANSCRIPT_INTERVAL_MS = 2_600L
+
+        /** Short captions can turn over in under 3 s, so the transcript polls faster than the lens. */
+        private const val TRANSCRIPT_INTERVAL_MS = 1_700L
+
+        /** After a failed call the app waits before retrying the same lines, instead of every poll. */
+        private const val RETRY_BACKOFF_MS = 12_000L
         const val ACTION_SHOW_BUBBLE = "com.khaleejilens.action.SHOW_BUBBLE"
         const val ACTION_START_TRANSCRIPT = "com.khaleejilens.action.START_TRANSCRIPT"
         const val ACTION_TURN_OFF_BUBBLE = "com.khaleejilens.action.TURN_OFF_BUBBLE"
