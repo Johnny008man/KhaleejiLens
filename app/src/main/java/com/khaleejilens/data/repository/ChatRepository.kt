@@ -4,6 +4,7 @@ import com.khaleejilens.data.provider.ChatTurn
 import com.khaleejilens.data.provider.ProviderException
 import com.khaleejilens.data.provider.ProviderRegistry
 import com.khaleejilens.data.settings.SettingsRepository
+import com.khaleejilens.domain.engine.ChatHistory
 import com.khaleejilens.domain.engine.ChatPrompt
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
@@ -19,12 +20,27 @@ class ChatRepository @Inject constructor(
     private val _session = kotlinx.coroutines.flow.MutableStateFlow<List<ChatTurn>>(emptyList())
     val session: kotlinx.coroutines.flow.StateFlow<List<ChatTurn>> = _session
 
-    fun remember(turns: List<ChatTurn>) {
-        _session.value = turns
+    @Volatile
+    private var hydrated = false
+
+    /** Reads the saved transcript once per process, so the chat survives the app being closed. */
+    suspend fun hydrate() {
+        if (hydrated) return
+        hydrated = true
+        if (_session.value.isEmpty()) {
+            _session.value = ChatHistory.decode(settings.chatTranscript())
+        }
     }
 
-    fun clear() {
+    suspend fun remember(turns: List<ChatTurn>) {
+        val kept = ChatHistory.trimmed(turns)
+        _session.value = kept
+        settings.saveChatTranscript(ChatHistory.encode(kept))
+    }
+
+    suspend fun clear() {
         _session.value = emptyList()
+        settings.clearChatTranscript()
     }
 
     suspend fun reply(history: List<ChatTurn>): String {

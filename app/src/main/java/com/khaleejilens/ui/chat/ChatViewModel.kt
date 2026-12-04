@@ -53,6 +53,7 @@ class ChatViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            chat.hydrate()
             chat.session.collect { turns ->
                 _state.update { current ->
                     if (current.sending) current
@@ -74,7 +75,7 @@ class ChatViewModel @Inject constructor(
 
     fun clear() {
         job?.cancel()
-        chat.clear()
+        viewModelScope.launch { chat.clear() }
         _state.update { it.copy(lines = emptyList(), input = "", sending = false, error = null) }
     }
 
@@ -111,6 +112,7 @@ class ChatViewModel @Inject constructor(
             )
         }
         job = viewModelScope.launch {
+            runCatching { chat.remember(history) }
             try {
                 val answer = chat.reply(history).trim()
                 if (answer.isEmpty()) throw ProviderException("The assistant sent an empty answer. Try again.")

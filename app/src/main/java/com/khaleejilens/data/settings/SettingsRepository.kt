@@ -61,6 +61,7 @@ class SettingsRepository @Inject constructor(
         val SPEAK = booleanPreferencesKey("speak_on_translate")
         val ONBOARDING = booleanPreferencesKey("onboarding_done")
         val CONSENT = booleanPreferencesKey("screen_consent")
+        val CHAT = stringPreferencesKey("chat_transcript")
         fun key(kind: ProviderKind) = stringPreferencesKey(ProviderProfiles.keyName(kind))
         fun model(kind: ProviderKind) = stringPreferencesKey(ProviderProfiles.modelName(kind))
         fun baseUrl(kind: ProviderKind) = stringPreferencesKey(ProviderProfiles.baseUrlName(kind))
@@ -163,6 +164,19 @@ class SettingsRepository @Inject constructor(
     suspend fun setSpeakOnTranslate(value: Boolean) = put(Keys.SPEAK, value)
     suspend fun setOnboardingDone(value: Boolean) = put(Keys.ONBOARDING, value)
     suspend fun setScreenConsent(value: Boolean) = put(Keys.CONSENT, value)
+
+    /** The chat transcript is one JSON string, so the settings flow never churns on it. */
+    suspend fun chatTranscript(): String? = context.settingsStore.data.first()[Keys.CHAT]
+
+    suspend fun saveChatTranscript(value: String) {
+        context.settingsStore.edit { prefs ->
+            if (value.isBlank()) prefs.remove(Keys.CHAT) else prefs[Keys.CHAT] = value
+        }
+    }
+
+    suspend fun clearChatTranscript() {
+        context.settingsStore.edit { prefs -> prefs.remove(Keys.CHAT) }
+    }
 
     suspend fun saveKey(kind: ProviderKind, rawKey: String) {
         val trimmed = rawKey.trim()
