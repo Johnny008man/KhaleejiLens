@@ -111,8 +111,41 @@ class ChatViewModel @Inject constructor(
                 needsKey = false,
             )
         }
+        dispatch(history, pendingId, remember = true)
+    }
+
+    /** Send the last question again after a failure, without adding a second copy of it. */
+    fun retry() {
+        if (_state.value.sending) return
+        if (!_state.value.settings.hasKey) {
+            _state.update { it.copy(needsKey = true) }
+            return
+        }
+        val history = _state.value.lines.filterNot { it.pending }.map { ChatTurn(it.fromUser, it.text) }
+        if (history.isEmpty() || !history.last().fromUser) return
+        val pendingId = nextId++
+        _state.update {
+            it.copy(
+                lines = it.lines + ChatLine(pendingId, fromUser = false, text = "", pending = true),
+                sending = true,
+                error = null,
+            )
+        }
+        dispatch(history, pendingId, remember = false)
+    }
+
+    /** Ends a slow request; the question stays in the transcript so it can be retried. */
+    fun stop() {
+        job?.cancel()
+        job = null
+        _state.update { state ->
+            state.copy(lines = state.lines.filterNot { it.pending }, sending = false)
+        }
+    }
+
+    private fun dispatch(history: List<ChatTurn>, pendingId: Long, remember: Boolean) {
         job = viewModelScope.launch {
-            runCatching { chat.remember(history) }
+            if (remember) runCatching { chat.remember(history) }
             try {
                 val answer = chat.reply(history).trim()
                 if (answer.isEmpty()) throw ProviderException("The assistant sent an empty answer. Try again.")

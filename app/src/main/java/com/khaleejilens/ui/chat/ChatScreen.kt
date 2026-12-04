@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -76,6 +77,8 @@ fun ChatScreen(vm: ChatViewModel = hiltViewModel()) {
         onClear = vm::clear,
         onDismissError = vm::dismissError,
         onPickProvider = vm::chooseProvider,
+        onRetry = vm::retry,
+        onStop = vm::stop,
     )
 }
 
@@ -88,6 +91,8 @@ fun ChatScreen(
     onClear: () -> Unit,
     onDismissError: () -> Unit,
     onPickProvider: (ProviderKind) -> Unit = {},
+    onRetry: () -> Unit = {},
+    onStop: () -> Unit = {},
 ) {
     val palette = LensTheme.palette
     val listState = rememberLazyListState()
@@ -146,17 +151,19 @@ fun ChatScreen(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
-                    Row(
-                        Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 2.dp)) {
                         Text(
                             message,
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.danger,
-                            modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = onDismissError) { Text(stringResource(R.string.chat_dismiss)) }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(onClick = onRetry) { Text(stringResource(R.string.chat_retry)) }
+                            TextButton(onClick = onDismissError) { Text(stringResource(R.string.chat_dismiss)) }
+                        }
                     }
                 }
             }
@@ -181,6 +188,7 @@ fun ChatScreen(
                 sending = state.sending,
                 onInput = onInput,
                 onSend = onSend,
+                onStop = onStop,
             )
         }
     }
@@ -381,7 +389,13 @@ private fun ThinkingBubble() {
 }
 
 @Composable
-private fun InputBar(input: String, sending: Boolean, onInput: (String) -> Unit, onSend: () -> Unit) {
+private fun InputBar(
+    input: String,
+    sending: Boolean,
+    onInput: (String) -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+) {
     val palette = LensTheme.palette
     Surface(color = palette.surface, tonalElevation = 2.dp) {
         Row(
@@ -400,13 +414,15 @@ private fun InputBar(input: String, sending: Boolean, onInput: (String) -> Unit,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { if (input.isNotBlank() && !sending) onSend() }),
             )
-            IconButton(
-                onClick = onSend,
-                enabled = input.isNotBlank() && !sending,
-            ) {
-                if (sending) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = palette.accent)
-                } else {
+            if (sending) {
+                IconButton(onClick = onStop) {
+                    Icon(Icons.Rounded.StopCircle, stringResource(R.string.chat_stop), tint = palette.accent)
+                }
+            } else {
+                IconButton(
+                    onClick = onSend,
+                    enabled = input.isNotBlank(),
+                ) {
                     Icon(
                         Icons.Rounded.Send,
                         stringResource(R.string.chat_send),

@@ -91,5 +91,7 @@
     <string name="chat_need_key">Add an API key in Settings and the chat can answer.</string>
     <string name="chat_copy">Copy reply</string>
     <string name="chat_dismiss">Dismiss</string>
+    <string name="chat_retry">Retry</string>
+    <string name="chat_stop">Stop</string>
     <string name="chat_switch_ai">Switch AI company</string>
 </resources>
