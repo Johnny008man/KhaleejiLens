@@ -50,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -124,6 +125,7 @@ fun ChatScreen(
     val palette = LensTheme.palette
     val listState = rememberLazyListState()
     val guide = DialectGuides.of(state.settings.targetDialect)
+    var guideSignal by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(state.lines.size) {
         if (state.lines.isNotEmpty()) runCatching { listState.animateScrollToItem(state.lines.lastIndex) }
@@ -145,11 +147,15 @@ fun ChatScreen(
                 canClear = state.lines.isNotEmpty(),
                 onClear = onClear,
                 onPickProvider = onPickProvider,
-                onPickDialect = onPickDialect,
+                onPickDialect = {
+                    onPickDialect(it)
+                    guideSignal++
+                },
             )
 
             GuideBar(
                 guide = guide,
+                openSignal = guideSignal,
                 speaking = state.speaking == GUIDE_TOKEN,
                 onSpeak = { if (state.speaking == GUIDE_TOKEN) onStopSpeaking() else onSpeakGuide() },
                 onAsk = onAskAbout,
@@ -558,12 +564,16 @@ private const val GUIDE_TOKEN = "guide"
 @Composable
 private fun GuideBar(
     guide: DialectGuide,
+    openSignal: Int,
     speaking: Boolean,
     onSpeak: () -> Unit,
     onAsk: () -> Unit,
 ) {
     val palette = LensTheme.palette
     var open by remember { mutableStateOf(false) }
+    LaunchedEffect(openSignal) {
+        if (openSignal > 0) open = true
+    }
     Surface(
         color = palette.surface,
         shape = RoundedCornerShape(14.dp),
