@@ -20,22 +20,15 @@ class ModelCatalogTest {
     """.trimIndent()
 
     @Test
-    fun openRouterPriceListDecidesEachBadge() {
+    fun openRouterListsEveryModelIdIncludingFreeAndRoutedOnes() {
         val catalog = ModelCatalogParser.openRouter(openRouterModels, keyJson = null)
-        assertEquals(ModelBadge.PAID, catalog.badgeFor("anthropic/claude-haiku-4.5"))
-        assertEquals(ModelBadge.FREE, catalog.badgeFor("google/gemma-3-27b-it:free"))
-        assertEquals(ModelBadge.FREE, catalog.badgeFor("meta-llama/llama-3.3-70b-instruct"))
-        assertEquals(ModelBadge.PAID, catalog.badgeFor("openrouter/auto"))
-        assertEquals(ModelBadge.UNKNOWN, catalog.badgeFor("mystery/model"))
         assertEquals(5, catalog.entries.size)
-    }
-
-    @Test
-    fun catalogCountsFreeAndPaidRows() {
-        val catalog = ModelCatalogParser.openRouter(openRouterModels, keyJson = null)
-        assertEquals(2, catalog.freeCount)
-        assertEquals(2, catalog.paidCount)
         assertTrue(catalog.ids.contains("anthropic/claude-haiku-4.5"))
+        assertTrue(catalog.ids.contains("google/gemma-3-27b-it:free"))
+        assertTrue(catalog.ids.contains("meta-llama/llama-3.3-70b-instruct"))
+        assertTrue(catalog.ids.contains("openrouter/auto"))
+        assertTrue(catalog.ids.contains("mystery/model"))
+        assertEquals(catalog.ids.sorted(), catalog.ids)
     }
 
     @Test
@@ -86,35 +79,31 @@ class ModelCatalogTest {
             listOf("gemini-2.5-flash", "gemini-3-pro-preview"),
             catalog.ids,
         )
-        assertTrue(catalog.entries.all { it.badge == ModelBadge.UNKNOWN })
     }
 
     @Test
-    fun curatedStarterModelsCarryFreeTierBadge() {
+    fun curatedStarterModelsAreListedForEveryProvider() {
         val catalog = ModelCatalogParser.curated(ProviderKind.GEMINI)
-        assertTrue(catalog.entries.isNotEmpty())
-        assertTrue(catalog.entries.all { it.badge == ModelBadge.FREE_TIER })
+        assertEquals(ProviderKind.GEMINI.starterModels, catalog.ids)
     }
 
     @Test
-    fun searchKeepsEachRowsBadge() {
+    fun searchFindsModelsByName() {
         val entries = listOf(
-            ModelEntry("anthropic/claude-fable-5", ModelBadge.PAID),
-            ModelEntry("anthropic/claude-haiku-4.5:free", ModelBadge.FREE),
-            ModelEntry("openai/gpt-5-mini", ModelBadge.PAID),
+            ModelEntry("anthropic/claude-fable-5"),
+            ModelEntry("anthropic/claude-haiku-4.5:free"),
+            ModelEntry("openai/gpt-5-mini"),
         )
         val shown = filterModelEntries(entries, "claude free")
         assertEquals(listOf("anthropic/claude-haiku-4.5:free"), shown.map { it.id })
-        assertEquals(ModelBadge.FREE, shown.single().badge)
         assertFalse(filterModelEntries(entries, "").isEmpty())
     }
 
     @Test
-    fun idsOnlyVendorsGetRealIdsAndNoInventedPrice() {
+    fun idsOnlyVendorsGetRealIdsAndNoInventedRows() {
         val catalog = ModelCatalogParser.openAi(
             """{"data":[{"id":"gpt-4o-mini"},{"id":"text-embedding-3-small"}]}""",
         )
         assertEquals(listOf("gpt-4o-mini"), catalog.ids)
-        assertEquals(ModelBadge.UNKNOWN, catalog.badgeFor("gpt-4o-mini"))
     }
 }

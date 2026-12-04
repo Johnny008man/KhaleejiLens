@@ -237,7 +237,6 @@ class SettingsViewModel @Inject constructor(
                 canSpend = catalog.key?.canSpend,
                 message = when {
                     catalog.entries.isEmpty() -> "Could not list models for this key — showing suggested ones instead."
-                    catalog.freeCount > 0 -> "Found ${catalog.entries.size} models for this key — ${catalog.freeCount} free, ${catalog.paidCount} paid."
                     else -> "Found ${catalog.entries.size} models for this key. Tap one to use it."
                 },
             )

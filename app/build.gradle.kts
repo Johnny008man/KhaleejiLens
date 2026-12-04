@@ -17,8 +17,8 @@ android {
         applicationId = "com.khaleejilens"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.0.8"
+        versionCode = 10
+        versionName = "1.0.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("en", "ar")
         vectorDrawables { useSupportLibrary = true }
