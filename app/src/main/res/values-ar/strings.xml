@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KhaleejiLens</string>
+    <string name="accessibility_service_label">قارئ KhaleejiLens</string>
+    <string name="accessibility_service_description">يقرأ خانة الكتابة التي تفتحها حتى تستطيع النقطة السحرية ترجمة رسالتك قبل إرسالها. KhaleejiLens يقرأ النص من الخانة التي تلمسها فقط ولا يحفظ ما تكتبه.</string>
+    <string name="more_translations_title">ترجمات أخرى</string>
+    <plurals name="more_translations_ways">
+        <item quantity="one">%d طريقة لقولها</item>
+        <item quantity="two">طريقتان لقولها</item>
+        <item quantity="few">%d طرق لقولها</item>
+        <item quantity="many">%d طريقة لقولها</item>
+        <item quantity="other">%d طريقة لقولها</item>
+    </plurals>
+    <string name="more_translations_subtitle">من العادي إلى المتقن، اختر لمن تقولها</string>
+    <string name="more_translations_gulf_only">في بقية الخليج</string>
+    <string name="more_translations_gulf_subtitle">كيف يقولونها في لهجات الخليج الأخرى</string>
+    <string name="more_translations_collapse">اطوِ الكل</string>
+    <string name="more_translations_show">اعرض الكل</string>
+    <string name="more_translations_copy">انسخ البديل</string>
+    <string name="tier_standard">قياسي</string>
+    <string name="tier_local">محلي</string>
+    <string name="tier_polite">مؤدّب</string>
+    <string name="tier_pro">متقن</string>
+    <string name="tier_slang">عامي</string>
+    <string name="tier_classic">أدبي</string>
+    <string name="tier_formal">رسمي</string>
+    <string name="reply_title">كيف ترد</string>
+    <string name="reply_subtitle">ما يقوله الطرف الآخر ردًّا — اضغط أيقونة النسخ لإرساله</string>
+
+    <!-- Bubble panel -->
+    <string name="overlay_panel_subtitle">اختر العدسة</string>
+    <string name="overlay_pair">%1$s  →  %2$s</string>
+    <string name="overlay_tile_screen">الشاشة كلها</string>
+    <string name="overlay_tile_region">اختر منطقة</string>
+    <string name="overlay_tile_transcript">نص الفيديو</string>
+    <string name="overlay_tile_auto">ترجمة تلقائية</string>
+    <string name="overlay_tile_copy">انسخ النتيجة</string>
+    <string name="overlay_tile_open">افتح التطبيق</string>
+    <string name="overlay_turn_off">أوقف فقاعة الترجمة</string>
+    <string name="overlay_turn_off_note">يزيل الفقاعة والإشعار حتى تشغّلها مرة ثانية</string>
+    <string name="overlay_permission_off">إذن الظهور فوق التطبيقات مغلق. افتح KhaleejiLens وامنحه.</string>
+    <string name="overlay_copy_empty">ما فيه ترجمة بعد. ترجم الشاشة أول.</string>
+    <plurals name="overlay_copied">
+        <item quantity="one">سطر مترجم واحد في الحافظة.</item>
+        <item quantity="two">سطران مترجمان في الحافظة.</item>
+        <item quantity="few">%1$d أسطر مترجمة في الحافظة.</item>
+        <item quantity="many">%1$d سطرًا مترجمًا في الحافظة.</item>
+        <item quantity="other">%1$d سطر مترجم في الحافظة.</item>
+    </plurals>
+
+    <!-- Live video transcript -->
+    <string name="transcript_title">النص المباشر</string>
+    <string name="transcript_starting">يبدأ الآن. تظهر هنا الترجمة النصية أسفل الشاشة.</string>
+    <string name="transcript_reading">يقرأ الشاشة كل بضع ثوانٍ. شغّل الفيديو.</string>
+    <string name="transcript_waiting">توقف تصوير الشاشة. ترجم الشاشة مرة واحدة لإعادة تشغيله.</string>
+    <string name="transcript_stopped">توقف النص. الشاشة لك.</string>
+    <string name="transcript_need_key">أضف مفتاح API من الإعدادات لترجمة النص.</string>
+    <string name="transcript_provider_error">المزوّد ما رد. النص يحتفظ بالسطور الأصلية.</string>
+    <string name="transcript_empty">ما فيه ترجمة نصية بعد. شغّل فيديو وتظهر السطور هنا مترجمة.</string>
+    <string name="transcript_pending">يترجم…</string>
+    <string name="transcript_copy">انسخ الكل</string>
+    <string name="transcript_clear">امسح</string>
+    <string name="transcript_scope_subs">القراءة: الترجمة النصية أسفل الشاشة · اضغط للشاشة كلها</string>
+    <string name="transcript_scope_whole">القراءة: الشاشة كلها · اضغط للترجمة النصية فقط</string>
+    <plurals name="transcript_lines">
+        <item quantity="one">%1$d سطر · %2$s</item>
+        <item quantity="two">سطران · %2$s</item>
+        <item quantity="few">%1$d أسطر · %2$s</item>
+        <item quantity="many">%1$d سطرًا · %2$s</item>
+        <item quantity="other">%1$d سطر · %2$s</item>
+    </plurals>
+    <plurals name="transcript_copied">
+        <item quantity="one">سطر واحد من النص في الحافظة.</item>
+        <item quantity="two">سطران من النص في الحافظة.</item>
+        <item quantity="few">%1$d أسطر من النص في الحافظة.</item>
+        <item quantity="many">%1$d سطرًا من النص في الحافظة.</item>
+        <item quantity="other">%1$d سطر من النص في الحافظة.</item>
+    </plurals>
+    <string name="transcript_line_pair">%1$s — %2$s</string>
+    <string name="transcript_bubble_off">الفقاعة مطفأة. اضغط ✕ هنا لإيقاف النص أيضًا.</string>
+
+    <!-- Settings: bubble and transcript -->
+    <string name="settings_turn_off_bubble">أوقف الفقاعة العائمة</string>
+    <string name="settings_turn_off_bubble_note">يزيل الفقاعة من كل التطبيقات ويوقف إشعار التراكب</string>
+    <string name="settings_transcript_title">نص الفيديو المباشر</string>
+    <string name="settings_transcript_note">يترجم الترجمة النصية للفيديو الذي تشاهده، سطرًا سطرًا، إلى لهجتك</string>
+    <string name="settings_transcript_start">ابدأ</string>
+    <string name="settings_transcript_permission">امنح إذن التراكب أول</string>
+</resources>
