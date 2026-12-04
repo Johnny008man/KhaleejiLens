@@ -2,6 +2,8 @@ package com.khaleejilens.domain.engine
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -120,5 +122,88 @@ class CaptionFilterTest {
         val covered = CaptionFilter.readingBand(frameHeight = 1920, cardBottom = 1500, wholeScreen = false)
         assertEquals(1500, covered.first)
         assertTrue(covered.last > covered.first)
+    }
+
+    // A transcript of a YouTube page that read "2.2M views • 4 months ago" three times while the
+    // video's own caption sat unread above it. The page's metadata is not speech, and the band has
+    // to follow the video instead of the bottom of the screen.
+    @Test
+    fun aViewCountUnderAPortraitVideoIsNotASubtitle() {
+        listOf(
+            "2.2M views • 4 months ago",
+            "2.2 million views • 4 months ago",
+            "2.2gl M views 4 months ago",
+            "853K views • 3 weeks ago",
+            "4 months ago",
+            "3 weeks ago",
+            "1.2M subscribers",
+            "No views",
+            "2.2K watching now",
+            "مسلسل شباب البومب | الضائع الحلقة الكاملة",
+        ).forEach { assertFalse(it, CaptionFilter.isSpeechLike(it)) }
+        assertTrue(
+            "the caption the player showed",
+            CaptionFilter.isSpeechLike("ايه ما شاء الله العمر كله"),
+        )
+    }
+
+    @Test
+    fun speakingAboutViewsOrTimeKeepsTheLine() {
+        assertTrue(CaptionFilter.isSpeechLike("I have different views on that"))
+        assertTrue(CaptionFilter.isSpeechLike("He saw it three months ago"))
+    }
+
+    @Test
+    fun movingRowsFindThePlayingVideoAndSkipTheCard() {
+        val width = 8
+        val height = 12
+        val previous = ByteArray(width * height) { 20 }
+        val current = previous.copyOf()
+        for (row in 1..4) for (col in 0 until width) current[row * width + col] = 200.toByte()
+        // The transcript card redraws its lines under the video; those rows are not the video.
+        for (row in 8..10) for (col in 0 until width) current[row * width + col] = 200.toByte()
+        assertEquals(1..4, CaptionFilter.movingRows(previous, current, width, height, ignoreBelowRow = 8))
+    }
+
+    @Test
+    fun aPausedVideoHasNoMovingRows() {
+        val grid = ByteArray(64) { 30 }
+        assertNull(CaptionFilter.movingRows(grid, grid.copyOf(), 8, 8))
+    }
+
+    @Test
+    fun theSubtitleBandFollowsTheVideoOnAPortraitPage() {
+        // 1080x2460 YouTube page: the video is the top third, its caption sits near the video's
+        // bottom edge (y~760), and the description's view count sits below at y~1250.
+        val band = CaptionFilter.videoSubtitleBand(
+            moving = 0..21,
+            gridHeight = 64,
+            frameHeight = 2460,
+            cardTop = 1900,
+            cardBottom = 2340,
+        )
+        assertNotNull(band)
+        assertTrue("caption line is inside the band: $band", 760 in band!!)
+        assertTrue("view count is outside the band: $band", 1250 !in band)
+        assertTrue("band stays on the video: $band", band.last <= 846)
+    }
+
+    @Test
+    fun theSubtitleBandReadsAboveACardParkedOverTheVideo() {
+        val band = CaptionFilter.videoSubtitleBand(0..21, 64, 2460, cardTop = 700, cardBottom = 1500)!!
+        assertTrue("stops at the card: $band", band.last <= 700)
+        assertTrue(band.last > band.first)
+    }
+
+    @Test
+    fun theMovingWindowIsTheUnionOfTheRecentPolls() {
+        assertEquals(0..40, CaptionFilter.span(listOf(10..20, 0..5, 30..40)))
+        assertNull(CaptionFilter.span(emptyList()))
+    }
+
+    @Test
+    fun theSubtitleBandGivesUpWhenTheCardCoversItOrNothingMoved() {
+        assertNull(CaptionFilter.videoSubtitleBand(0..21, 64, 2460, cardTop = 600, cardBottom = 1200))
+        assertNull(CaptionFilter.videoSubtitleBand(null, 64, 2460, cardTop = 0, cardBottom = 0))
     }
 }

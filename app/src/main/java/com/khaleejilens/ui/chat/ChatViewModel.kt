@@ -8,6 +8,7 @@ import com.khaleejilens.data.provider.ProviderKind
 import com.khaleejilens.data.repository.ChatRepository
 import com.khaleejilens.data.settings.AppSettings
 import com.khaleejilens.data.settings.SettingsRepository
+import com.khaleejilens.domain.engine.ChatHistory
 import com.khaleejilens.domain.engine.ChatMode
 import com.khaleejilens.domain.engine.ChatPersona
 import com.khaleejilens.domain.engine.ChatPersonas
@@ -45,6 +46,8 @@ data class ChatUiState(
     val mode: ChatMode = ChatMode.ASSISTANT,
     val persona: ChatPersona = ChatPersonas.default,
     val hinting: Boolean = false,
+    /** The "remove this chat?" sheet is up; nothing is deleted until it is confirmed. */
+    val confirmingClear: Boolean = false,
 )
 
 @HiltViewModel
@@ -84,7 +87,7 @@ class ChatViewModel @Inject constructor(
             chat.hydrate()
             chat.session.collect { turns ->
                 _state.update { current ->
-                    if (current.sending) current
+                    if (current.sending || current.lines.matches(turns)) current
                     else current.copy(lines = turns.map { line(it) })
                 }
             }
@@ -92,6 +95,14 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun line(turn: ChatTurn) = ChatLine(nextId++, turn.fromUser, turn.text)
+
+    /** Same words, same order: the screen already shows this, so its ids are kept. */
+    private fun List<ChatLine>.matches(turns: List<ChatTurn>): Boolean =
+        size == turns.size && indices.all { at ->
+            !this[at].pending &&
+                this[at].fromUser == turns[at].fromUser &&
+                this[at].text == turns[at].text
+        }
 
     fun onInputChanged(value: String) {
         _state.update { it.copy(input = value, error = null) }
@@ -101,10 +112,47 @@ class ChatViewModel @Inject constructor(
         _state.update { it.copy(input = text, error = null) }
     }
 
+    /** Asks first: the whole conversation, in memory and in the saved copy, is thrown away. */
+    fun requestClear() {
+        _state.update { it.copy(confirmingClear = true) }
+    }
+
+    fun dismissClear() {
+        _state.update { it.copy(confirmingClear = false) }
+    }
+
+    fun confirmClear() {
+        _state.update { it.copy(confirmingClear = false) }
+        clear()
+    }
+
     fun clear() {
         job?.cancel()
+        stopImpl?.invoke()
         viewModelScope.launch { chat.clear() }
-        _state.update { it.copy(lines = emptyList(), input = "", sending = false, error = null) }
+        _state.update {
+            it.copy(
+                lines = emptyList(),
+                input = "",
+                sending = false,
+                error = null,
+                speaking = null,
+                hinting = false,
+            )
+        }
+    }
+
+    /** Removes one old message; the stored transcript is rewritten without it. */
+    fun deleteLine(line: ChatLine) {
+        if (_state.value.sending || line.pending) return
+        val lines = _state.value.lines
+        val at = lines.indexOfFirst { it.id == line.id }
+        if (at < 0) return
+        _state.update {
+            it.copy(lines = lines.filterIndexed { index, _ -> index != at }, speaking = null)
+        }
+        val turns = lines.map { ChatTurn(it.fromUser, it.text) }
+        viewModelScope.launch { chat.remember(ChatHistory.without(turns, at)) }
     }
 
     fun dismissError() {

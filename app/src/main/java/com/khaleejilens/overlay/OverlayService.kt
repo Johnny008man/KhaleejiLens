@@ -95,6 +95,9 @@ class OverlayService : Service() {
     private var transcriptWholeScreen = false
     private var transcriptBusy = false
     private var transcriptRetryAt = 0L
+    private var lastGrid: ByteArray? = null
+    private var lastVideoBand: IntRange? = null
+    private val recentMoves = ArrayDeque<IntRange>()
     private var transcriptPosX = -1
     private var transcriptPosY = -1
     private var transcriptWidth = -1
@@ -491,6 +494,9 @@ class OverlayService : Service() {
         hideCard()
         transcript.clear()
         transcriptRetryAt = 0L
+        lastGrid = null
+        lastVideoBand = null
+        recentMoves.clear()
         buildTranscriptCard()
         transcriptJob = scope.launch {
             while (isActive) {
@@ -503,6 +509,10 @@ class OverlayService : Service() {
                 val frame = ScreenFrames.latest(6_000) ?: continue
                 val full = runCatching { frame.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: continue
                 val region = cropForReading(full)
+                if (region == null) {
+                    full.recycle()
+                    continue
+                }
                 val regionWidth = region.width
                 val regionHeight = region.height
                 val page = try {
@@ -559,18 +569,70 @@ class OverlayService : Service() {
         }
     }
 
-    /**
-     * The subtitle band of the player, not the whole bottom of the screen: the navigation bar,
-     * the control row and the ad cards above the caption line are left out so OCR does not read
-     * them. "The whole screen" keeps everything below this card.
-     */
-    private fun cropForReading(full: Bitmap): Bitmap {
-        val cardBottom = (transcriptParams?.y ?: 0) + (transcriptContainer?.height ?: 0) + design.dp(8f)
-        val band = CaptionFilter.readingBand(full.height, cardBottom, transcriptWholeScreen)
+    private fun cropForReading(full: Bitmap): Bitmap? {
+        val cardTop = transcriptParams?.y ?: 0
+        val cardBottom = cardTop + (transcriptContainer?.height ?: 0) + design.dp(8f)
+        if (transcriptWholeScreen) {
+            return crop(full, CaptionFilter.readingBand(full.height, cardBottom, true))
+        }
+        val hadPrevious = lastGrid != null
+        val video = videoCrop(full, cardBottom)
+        if (video != null) return video
+        // Nothing to compare against yet: read on the next poll instead of guessing at the page.
+        if (!hadPrevious) return null
+        return crop(full, CaptionFilter.readingBand(full.height, cardBottom, false))
+    }
+
+    private fun crop(full: Bitmap, band: IntRange): Bitmap {
         val top = band.first
         val height = band.last - top
         return runCatching { Bitmap.createBitmap(full, 0, top, full.width, height) }.getOrElse { full }
     }
+
+    /**
+     * The bottom strip of the box that changed since the previous poll, in this frame's pixels.
+     * A portrait player keeps its video in the top third of the screen and its caption above the
+     * title, so the fixed bottom band read the description's view count instead of the caption.
+     */
+    private fun videoCrop(full: Bitmap, cardBottom: Int): Bitmap? {
+        val grid = sampleGrid(full) ?: return null
+        val previous = lastGrid
+        lastGrid = grid
+        if (previous == null || previous.size != grid.size) return null
+        val cardRow = (cardBottom.toFloat() / full.height * GRID_ROWS).toInt().coerceIn(0, GRID_ROWS)
+        val moving = CaptionFilter.movingRows(previous, grid, GRID_COLS, GRID_ROWS, cardRow)
+        if (moving != null) {
+            recentMoves.addLast(moving)
+            while (recentMoves.size > MOTION_WINDOW) recentMoves.removeFirst()
+        }
+        val span = CaptionFilter.span(recentMoves)
+        if (span == null) {
+            // A still frame (a slide, a paused video) keeps the last caption strip rather than
+            // dropping back to the bottom of the page, which holds the view count and comments.
+            val kept = lastVideoBand ?: return null
+            return crop(full, kept)
+        }
+        val cardTop = transcriptParams?.y ?: 0
+        val band = CaptionFilter.videoSubtitleBand(span, GRID_ROWS, full.height, cardTop, cardBottom)
+            ?: return null
+        lastVideoBand = band
+        return crop(full, band)
+    }
+
+    /** 64x128 greyscale sample of the frame; enough rows to find a video, cheap enough per poll. */
+    private fun sampleGrid(full: Bitmap): ByteArray? = runCatching {
+        val small = Bitmap.createScaledBitmap(full, GRID_COLS, GRID_ROWS, false)
+        val pixels = IntArray(GRID_COLS * GRID_ROWS)
+        small.getPixels(pixels, 0, GRID_COLS, 0, 0, GRID_COLS, GRID_ROWS)
+        if (small !== full) small.recycle()
+        ByteArray(pixels.size) { i ->
+            val pixel = pixels[i]
+            val luma = ((pixel shr 16 and 0xFF) * 0.299 +
+                (pixel shr 8 and 0xFF) * 0.587 +
+                (pixel and 0xFF) * 0.114).toInt()
+            luma.toByte()
+        }
+    }.getOrNull()
 
     private fun stopTranscript() {
         transcriptJob?.cancel()
@@ -653,6 +715,8 @@ class OverlayService : Service() {
             setPadding(0, design.dp(8f), 0, design.dp(8f))
             setOnClickListener {
                 transcriptWholeScreen = !transcriptWholeScreen
+                lastGrid = null
+                recentMoves.clear()
                 text = scopeLabel()
             }
         }
@@ -1224,6 +1288,13 @@ class OverlayService : Service() {
 
         /** After a failed call the app waits before retrying the same lines, instead of every poll. */
         private const val RETRY_BACKOFF_MS = 12_000L
+
+        /** Sample grid the poll compares frame to frame to find the playing video. */
+        private const val GRID_COLS = 64
+        private const val GRID_ROWS = 128
+
+        /** Polls whose motion is unioned, so a caption that blinks off does not move the strip. */
+        private const val MOTION_WINDOW = 8
         const val ACTION_SHOW_BUBBLE = "com.khaleejilens.action.SHOW_BUBBLE"
         const val ACTION_START_TRANSCRIPT = "com.khaleejilens.action.START_TRANSCRIPT"
         const val ACTION_TURN_OFF_BUBBLE = "com.khaleejilens.action.TURN_OFF_BUBBLE"

@@ -20,6 +20,10 @@ object ChatHistory {
 
     fun trimmed(turns: List<ChatTurn>): List<ChatTurn> = turns.takeLast(MAX_TURNS)
 
+    /** One old message removed from the transcript; a seat that is gone leaves the rest alone. */
+    fun without(turns: List<ChatTurn>, index: Int): List<ChatTurn> =
+        if (index !in turns.indices) turns else turns.filterIndexed { at, _ -> at != index }
+
     fun encode(turns: List<ChatTurn>): String =
         json.encodeToString(
             ListSerializer(Wire.serializer()),

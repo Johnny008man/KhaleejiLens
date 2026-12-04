@@ -100,6 +100,11 @@
     <string name="chat_placeholder">Ask about a word, a dialect, a phrase…</string>
     <string name="chat_send">Send</string>
     <string name="chat_clear">Clear chat</string>
+    <string name="chat_clear_title">Clear this chat?</string>
+    <string name="chat_clear_body">The whole conversation and its saved history will be removed from this phone. This cannot be undone.</string>
+    <string name="chat_clear_confirm">Clear</string>
+    <string name="chat_clear_keep">Keep</string>
+    <string name="chat_delete_message">Delete this message</string>
     <string name="chat_empty_title">Start a conversation</string>
     <string name="chat_empty_body">Answers come from your own API key, so nothing is stored on our servers. Ask in English or Arabic.</string>
     <string name="chat_q1">How do I say “thank you very much” in Omani?</string>

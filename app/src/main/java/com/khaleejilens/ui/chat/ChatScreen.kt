@@ -1,9 +1,11 @@
-@file:OptIn(ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 
 package com.khaleejilens.ui.chat
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -101,7 +105,10 @@ fun ChatScreen(vm: ChatViewModel = hiltViewModel()) {
         onInput = vm::onInputChanged,
         onSend = { vm.send() },
         onSuggestion = vm::suggest,
-        onClear = vm::clear,
+        onClear = vm::requestClear,
+        onConfirmClear = vm::confirmClear,
+        onDismissClear = vm::dismissClear,
+        onDeleteLine = vm::deleteLine,
         onDismissError = vm::dismissError,
         onPickProvider = vm::chooseProvider,
         onRetry = vm::retry,
@@ -125,6 +132,9 @@ fun ChatScreen(
     onSend: () -> Unit,
     onSuggestion: (String) -> Unit,
     onClear: () -> Unit,
+    onConfirmClear: () -> Unit = {},
+    onDismissClear: () -> Unit = {},
+    onDeleteLine: (ChatLine) -> Unit = {},
     onDismissError: () -> Unit,
     onPickProvider: (ProviderKind) -> Unit = {},
     onRetry: () -> Unit = {},
@@ -148,6 +158,27 @@ fun ChatScreen(
         if (state.lines.isNotEmpty()) runCatching { listState.animateScrollToItem(state.lines.lastIndex) }
     }
 
+    if (state.confirmingClear) {
+        AlertDialog(
+            onDismissRequest = onDismissClear,
+            containerColor = palette.surface,
+            titleContentColor = palette.text,
+            textContentColor = palette.textMuted,
+            title = { Text(stringResource(R.string.chat_clear_title)) },
+            text = { Text(stringResource(R.string.chat_clear_body)) },
+            confirmButton = {
+                TextButton(onClick = onConfirmClear) {
+                    Text(stringResource(R.string.chat_clear_confirm), color = palette.danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissClear) {
+                    Text(stringResource(R.string.chat_clear_keep), color = palette.textMuted)
+                }
+            },
+        )
+    }
+
     Box(Modifier.fillMaxSize().background(palette.background), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
@@ -155,6 +186,7 @@ fun ChatScreen(
                 .widthIn(max = ReadableWidth)
                 .wrapContentWidth(Alignment.CenterHorizontally)
                 .imePadding()
+                .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
             ChatHeader(
@@ -203,12 +235,13 @@ fun ChatScreen(
                     ) {
                         items(state.lines, key = { it.id }) { line ->
                             when {
-                                line.fromUser -> UserBubble(line.text)
+                                line.fromUser -> UserBubble(line.text, onDelete = { onDeleteLine(line) })
                                 line.pending -> ThinkingBubble()
                                 else -> AssistantBubble(
                                     text = line.text,
                                     speaking = state.speaking == "line:${line.id}",
                                     onSpeak = { onSpeakLine(line) },
+                                    onDelete = { onDeleteLine(line) },
                                 )
                             }
                         }
@@ -305,8 +338,30 @@ private fun ChatHeader(
                 )
             }
             if (canClear) {
-                IconButton(onClick = onClear) {
-                    Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.chat_clear), tint = palette.textMuted)
+                Surface(
+                    color = palette.surfaceAlt,
+                    shape = RoundedCornerShape(50),
+                    onClick = onClear,
+                    modifier = Modifier.padding(top = 2.dp),
+                ) {
+                    Row(
+                        Modifier.padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            null,
+                            tint = palette.textMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(R.string.chat_clear),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textMuted,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -611,26 +666,41 @@ private fun EmptyChat(mode: ChatMode, persona: ChatPersona, onSuggestion: (Strin
 }
 
 @Composable
-private fun UserBubble(text: String) {
+private fun UserBubble(text: String, onDelete: () -> Unit) {
     val palette = LensTheme.palette
+    var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        Surface(
-            color = palette.accent,
-            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp),
-            modifier = Modifier.widthIn(max = 320.dp),
-        ) {
-            Text(
-                text,
-                style = MaterialTheme.typography.bodyLarge,
-                color = palette.onAccent,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            )
+        Box {
+            Surface(
+                color = palette.accent,
+                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp),
+                modifier = Modifier
+                    .widthIn(max = 320.dp)
+                    .combinedClickable(onClick = {}, onLongClick = { menu = true }),
+            ) {
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = palette.onAccent,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.chat_delete_message)) },
+                    leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = palette.textMuted) },
+                    onClick = {
+                        menu = false
+                        onDelete()
+                    },
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun AssistantBubble(text: String, speaking: Boolean, onSpeak: () -> Unit) {
+private fun AssistantBubble(text: String, speaking: Boolean, onSpeak: () -> Unit, onDelete: () -> Unit) {
     val palette = LensTheme.palette
     val clipboard = LocalClipboardManager.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
@@ -657,6 +727,14 @@ private fun AssistantBubble(text: String, speaking: Boolean, onSpeak: () -> Unit
                         Icon(
                             Icons.Rounded.ContentCopy,
                             stringResource(R.string.chat_copy),
+                            tint = palette.textMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            stringResource(R.string.chat_delete_message),
                             tint = palette.textMuted,
                             modifier = Modifier.size(16.dp),
                         )

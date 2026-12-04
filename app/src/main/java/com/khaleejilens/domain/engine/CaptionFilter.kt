@@ -28,6 +28,12 @@ object CaptionFilter {
         "(?i)^[\\d.,]+\\s?[kmb]?\\s+(views?|likes?|subscribers?|comments?|watching|shares?)$",
     )
     private val money = Regex("(?i)([£$€]\\s?\\d|\\d+\\s?%|\\b\\d+[.,]\\d{2}\\b)")
+    /** "views", "subscribers", "watching": page metadata when a figure sits beside it. */
+    private val audienceWord = Regex("(?i)\\b(views?|subscribers?|watching|likes?)\\b")
+    private val bareAudience = Regex("^(no )?views?( now)?$|^watching now$")
+    private val timeAgo = Regex(
+        "^((streamed|premiered) )?\\d+ (second|minute|hour|day|week|month|year)s? ago$",
+    )
     private val specToken = Regex(
         "(?i)^(ddr[2-9]|ram|rom|ssd|hdd|nvme|cpu|gpu|rtx|gtx|usb|hdmi|wifi|lte|5g|4k|8k|mp|fps|ghz|mhz|tb|gb|mb)$",
     )
@@ -66,6 +72,8 @@ object CaptionFilter {
         if (domain.containsMatchIn(text)) return false
         if (timecode.matches(text)) return false
         if (viewCount.matches(folded)) return false
+        if (text.contains('|')) return false
+        if (looksLikeAudienceCount(text, folded)) return false
         if (money.containsMatchIn(text) && isPriceLine(text)) return false
         if (isShouting(text)) return false
         if (isSpecSheet(text)) return false
@@ -120,6 +128,88 @@ object CaptionFilter {
 
     private fun normalize(text: String): String =
         text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    /**
+     * "2.2M views • 4 months ago", "853K views", "4 months ago": the line a player writes under
+     * the video. It changes as the page redraws, so it read as captions; it is never speech.
+     */
+    private fun looksLikeAudienceCount(text: String, folded: String): Boolean {
+        if (bareAudience.matches(folded)) return true
+        if (timeAgo.matches(folded)) return true
+        return text.any { it.isDigit() } && audienceWord.containsMatchIn(text)
+    }
+
+    /**
+     * Rows of a downscaled frame that changed since the last poll, as a greyscale grid of
+     * [width] x [height]. A playing video moves every frame; page furniture and titles do not.
+     * Rows from [ignoreBelowRow] down are left out, because that is where the transcript card
+     * redraws its own lines.
+     */
+    fun movingRows(
+        previous: ByteArray,
+        current: ByteArray,
+        width: Int,
+        height: Int,
+        ignoreBelowRow: Int = height,
+        threshold: Float = 0.02f,
+    ): IntRange? {
+        if (width <= 0 || height <= 0) return null
+        if (previous.size < width * height || current.size < width * height) return null
+        val needed = maxOf(1, (width * threshold).toInt())
+        val lastRow = height.coerceAtMost(ignoreBelowRow)
+        var first = -1
+        var last = -1
+        for (row in 0 until lastRow) {
+            val base = row * width
+            var changed = 0
+            for (col in 0 until width) {
+                val now = current[base + col].toInt() and 0xFF
+                val before = previous[base + col].toInt() and 0xFF
+                if (kotlin.math.abs(now - before) > 24) changed++
+            }
+            if (changed >= needed) {
+                if (first < 0) first = row
+                last = row
+            }
+        }
+        return if (first < 0) null else first..last
+    }
+
+    /**
+     * The smallest range holding every one of [rows]; null when nothing moved. Captions come and
+     * go, so the strip is chosen from what moved over the last few polls, not just this one.
+     */
+    fun span(rows: List<IntRange>): IntRange? =
+        rows.reduceOrNull { a, b -> minOf(a.first, b.first)..maxOf(a.last, b.last) }
+
+    /**
+     * The subtitle strip at the bottom of the box that moved, in frame pixels. [moving] indexes a
+     * [gridHeight]-row sample of the frame, so the strip follows a portrait player's video (top
+     * third of the screen) as well as a fullscreen one. A card parked on the strip pushes it up;
+     * a card that covers it leaves nothing to read, and the caller falls back.
+     */
+    fun videoSubtitleBand(
+        moving: IntRange?,
+        gridHeight: Int,
+        frameHeight: Int,
+        cardTop: Int,
+        cardBottom: Int,
+    ): IntRange? {
+        if (moving == null || gridHeight <= 0 || frameHeight <= 1) return null
+        val videoTop = (moving.first.toFloat() / gridHeight * frameHeight).toInt().coerceIn(0, frameHeight - 1)
+        val videoBottom = ((moving.last + 1).toFloat() / gridHeight * frameHeight).toInt()
+            .coerceIn(videoTop + 1, frameHeight)
+        // A clock or a spinner changing a few rows is not a video.
+        if (videoBottom - videoTop < frameHeight * 0.12f) return null
+        val strip = maxOf((videoBottom - videoTop) * 0.22f, frameHeight * 0.06f).toInt()
+        val top = maxOf(videoTop, videoBottom - strip)
+        val card = cardTop.coerceAtLeast(0)
+        if (card <= top && cardBottom >= videoBottom) return null
+        val end = if (card in (top + 1) until videoBottom) card else videoBottom
+        val start = maxOf(videoTop, end - strip)
+        if (end - start < 2) return null
+        return start..end
+    }
 
     private fun endsSentence(text: String): Boolean = text.lastOrNull()?.let { it in terminal } == true
 
