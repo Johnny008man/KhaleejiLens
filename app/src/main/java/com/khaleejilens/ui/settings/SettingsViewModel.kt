@@ -291,7 +291,6 @@ class SettingsViewModel @Inject constructor(
     fun setTextSize(value: Int) = viewModelScope.launch { settingsRepo.setOverlayTextSize(value) }
     fun setBubble(value: Boolean) = viewModelScope.launch { settingsRepo.setBubble(value) }
     fun setMagicDot(value: Boolean) = viewModelScope.launch { settingsRepo.setMagicDot(value) }
-    fun setAutoTranslate(value: Boolean) = viewModelScope.launch { settingsRepo.setAutoTranslate(value) }
     fun setAutoCopy(value: Boolean) = viewModelScope.launch { settingsRepo.setAutoCopy(value) }
     fun setSpeakOnTranslate(value: Boolean) = viewModelScope.launch { settingsRepo.setSpeakOnTranslate(value) }
 

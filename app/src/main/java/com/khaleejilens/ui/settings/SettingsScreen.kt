@@ -551,13 +551,6 @@ fun SettingsScreen(
                         checked = ui.settings.magicDotEnabled,
                         onChecked = { viewModel.setMagicDot(it) },
                     )
-                    HairlineDivider()
-                    SwitchRow(
-                        title = "Auto re-translate",
-                        subtitle = "In Auto mode, re-reads the screen only when the text actually changes.",
-                        checked = ui.settings.autoTranslate,
-                        onChecked = viewModel::setAutoTranslate,
-                    )
                     Spacer(Modifier.height(12.dp))
                     Text("Default capture scope", style = MaterialTheme.typography.labelMedium, color = palette.textMuted)
                     Spacer(Modifier.height(6.dp))

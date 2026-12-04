@@ -23,6 +23,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Space
@@ -41,6 +43,7 @@ import com.khaleejilens.domain.engine.TranscriptBuffer
 import com.khaleejilens.domain.model.Dialect
 import com.khaleejilens.ocr.OcrEngine
 import com.khaleejilens.util.Permissions
+import com.khaleejilens.util.Speech
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,9 +79,8 @@ class OverlayService : Service() {
     private var regionParams: WindowManager.LayoutParams? = null
     private var settings: AppSettings = AppSettings()
     private var settingsLoaded = false
-    private var autoJob: Job? = null
-    private var lastScreenText = ""
-    private var lastTranslatedText = ""
+    private var translatorContainer: LinearLayout? = null
+    private var translatorInput: EditText? = null
     private var lastPairs: List<Pair<String, String>> = emptyList()
     private var busy = false
     private var screenWidth = 0
@@ -131,7 +133,6 @@ class OverlayService : Service() {
                 when (command) {
                     OverlayCommand.FullScreen -> captureAndTranslate(null)
                     OverlayCommand.SelectRegion -> showRegionSelector()
-                    OverlayCommand.ToggleAuto -> toggleAuto()
                 }
             }
         }
@@ -182,12 +183,12 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         OverlayState.setRunning(false)
-        autoJob?.cancel()
         transcriptJob?.cancel()
         hideBubble()
         hidePanel()
         hideCard()
         hideTranscript()
+        hideTranslator()
         hideRegionSelector()
         scope.cancel()
         super.onDestroy()
@@ -379,9 +380,9 @@ class OverlayService : Service() {
             { if (ScreenFrames.running.value) showRegionSelector() else requestCapture(OverlayCommand.SelectRegion) },
         )
         tileRow(
-            LensGlyph.AUTO,
-            R.string.overlay_tile_auto,
-            { if (ScreenFrames.running.value) toggleAuto() else requestCapture(OverlayCommand.ToggleAuto) },
+            LensGlyph.TRANSLATE,
+            R.string.overlay_tile_translate,
+            { showTranslator() },
             LensGlyph.COPY,
             R.string.overlay_tile_copy,
             { copyLastResult() },
@@ -1007,14 +1008,11 @@ class OverlayService : Service() {
                 emptyList(),
                 "KhaleejiLens uses your own provider key. Open the app → Settings → Translation engine.",
             )
-            if (settings.autoTranslate) autoJob?.cancel()
             return
         }
         val config = settings.providerConfig(key)
-        val sourceText = lines.joinToString("\n")
         try {
             val result = translations.translateLines(lines, targetKey, config)
-            lastTranslatedText = sourceText
             val pairs = lines.mapIndexedNotNull { index, line ->
                 result[index + 1]?.let { line to it }
             }
@@ -1026,59 +1024,159 @@ class OverlayService : Service() {
             }
         } catch (e: ProviderException) {
             showCard("Provider error", emptyList(), e.message ?: "The provider rejected the request.")
-            autoJob?.cancel()
         }
     }
 
-    // ---------------------------------------------------------------- auto
+    // ---------------------------------------------------------------- quick translate
 
-    private fun toggleAuto() {
-        if (autoJob?.isActive == true) {
-            autoJob?.cancel()
-            autoJob = null
-            showCard("Auto translate off", emptyList(), "The lens stops reading the screen until you turn it back on.", error = false)
-            return
+    private fun showTranslator() {
+        hideTranslator()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = design.card(20f)
+            setPadding(design.dp(16f), design.dp(14f), design.dp(16f), design.dp(14f))
+            elevation = design.dp(10f).toFloat()
         }
-        if (!ScreenFrames.running.value) {
-            requestCapture(OverlayCommand.ToggleAuto)
-            return
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        lastScreenText = ""
-        autoJob = scope.launch {
-            showCard("Auto translate on", emptyList(), "Watching this screen. New text is translated once it settles.", error = false)
-            while (isActive) {
-                delay(AUTO_INTERVAL_MS)
-                if (!settings.autoTranslate) continue
-                val frame = ScreenFrames.latest(6_000) ?: continue
-                val copy = try {
-                    frame.copy(Bitmap.Config.ARGB_8888, false)
-                } catch (_: Exception) {
-                    continue
-                }
-                val page = try {
-                    ocr.recognize(copy)
-                } catch (_: Exception) {
-                    null
-                } finally {
-                    copy.recycle()
-                }
-                val text = TextDiff.cleanOcrText(page?.plainText.orEmpty())
-                if (text.isBlank()) continue
-                val similarity = TextDiff.similarity(text, lastScreenText)
-                if (lastScreenText.isNotBlank() && similarity > 0.92) continue
-                if (text == lastTranslatedText) continue
-                lastScreenText = text
-                val lines = text.lineSequence().filter { it.count { c -> c.isLetter() } >= 2 }.distinct().take(24).toList()
-                if (lines.isEmpty()) continue
-                if (settings.targetIsArabic) {
-                    val latinLines = lines.filter { !com.khaleejilens.domain.engine.ScriptDetector.hasArabic(it) }
-                    if (latinLines.isEmpty()) continue
-                    translateLines(latinLines, settings.targetKey)
-                } else {
-                    translateLines(lines, settings.targetKey)
+        header.addView(
+            design.textView(getString(R.string.overlay_translate_title), 17f, design.text, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        header.addView(design.ghostButton("✕", design.muted) { hideTranslator() })
+        container.addView(header)
+        container.addView(
+            design.textView("${settings.targetFlag} ${settings.targetLabel}", 12f, design.muted),
+        )
+
+        val input = EditText(this).apply {
+            hint = getString(R.string.overlay_translate_hint)
+            setHintTextColor(design.muted)
+            setTextColor(design.text)
+            textSize = 16f
+            minLines = 2
+            maxLines = 4
+            gravity = Gravity.TOP or Gravity.START
+            background = design.card(14f, design.surfaceAlt, design.border)
+            setPadding(design.dp(12f), design.dp(10f), design.dp(12f), design.dp(10f))
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        container.addView(
+            input,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = design.dp(8f)
+            },
+        )
+
+        val result = design.textView("", 16f, design.text).apply {
+            setTextIsSelectable(true)
+            visibility = View.GONE
+        }
+        container.addView(
+            result,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = design.dp(10f)
+            },
+        )
+
+        var translateAction: (() -> Unit)? = null
+        val translate = design.primaryButton(getString(R.string.overlay_translate_action)) {
+            translateAction?.invoke()
+        }
+        translateAction = {
+            val raw = input.text.toString().trim()
+            if (raw.isEmpty()) {
+                result.visibility = View.VISIBLE
+                result.text = getString(R.string.overlay_translate_empty)
+            } else {
+                result.visibility = View.VISIBLE
+                result.text = getString(R.string.overlay_translate_working)
+                translate.isEnabled = false
+                scope.launch {
+                    val key = settingsRepo.readKey()
+                    if (key.isBlank()) {
+                        result.text = getString(R.string.overlay_translate_no_key)
+                        translate.isEnabled = true
+                        return@launch
+                    }
+                    try {
+                        val answer = translations.translateTextInline(raw, settings.targetKey, settings.providerConfig(key))
+                        result.text = answer?.takeIf { it.isNotBlank() } ?: getString(R.string.overlay_translate_empty_answer)
+                    } catch (e: Exception) {
+                        result.text = e.message ?: getString(R.string.overlay_translate_failed)
+                    } finally {
+                        translate.isEnabled = true
+                    }
                 }
             }
         }
+
+        val clear = design.ghostButton(getString(R.string.overlay_translate_clear), design.muted) {
+            input.setText("")
+            result.text = ""
+            result.visibility = View.GONE
+        }
+        val copy = design.ghostButton(getString(R.string.overlay_translate_copy), design.accentDeep) {
+            val text = result.text?.toString().orEmpty()
+            if (text.isNotBlank()) {
+                getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
+            }
+        }
+        val speak = design.ghostButton(getString(R.string.overlay_translate_speak), design.accentDeep) {
+            val text = result.text?.toString().orEmpty()
+            if (text.isNotBlank()) {
+                Speech.speak(this, text, settings.targetLanguage?.id ?: "ar")
+            }
+        }
+
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        buttons.addView(clear)
+        buttons.addView(translate)
+        buttons.addView(copy)
+        buttons.addView(speak)
+        container.addView(
+            buttons,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = design.dp(10f)
+            },
+        )
+
+        val width = minOf(screenWidth - design.dp(32f), design.dp(420f))
+        val params = WindowManager.LayoutParams(
+            width,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = design.dp(64f)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+        wm.addView(container, params)
+        translatorContainer = container
+        translatorInput = input
+        input.requestFocus()
+        input.post {
+            getSystemService(InputMethodManager::class.java)
+                ?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun hideTranslator() {
+        val container = translatorContainer ?: return
+        translatorContainer = null
+        translatorInput = null
+        runCatching { wm.removeView(container) }
     }
 
     // ---------------------------------------------------------------- region
@@ -1207,20 +1305,6 @@ class OverlayService : Service() {
                     showCard("Copied", emptyList(), "${pairs.size} translated lines on the clipboard.", error = false)
                 }.apply { setPadding(design.dp(14f), design.dp(8f), design.dp(14f), design.dp(8f)) },
             )
-            val spacer = Space(this)
-            spacer.layoutParams = LinearLayout.LayoutParams(design.dp(8f), 1)
-            footer.addView(spacer)
-            footer.addView(
-                design.ghostButton(if (autoJob?.isActive == true) "Auto: on" else "Auto: off") {
-                    if (autoJob?.isActive == true) {
-                        toggleAuto()
-                    } else if (ScreenFrames.running.value) {
-                        toggleAuto()
-                    } else {
-                        requestCapture(OverlayCommand.ToggleAuto)
-                    }
-                }.apply { setPadding(design.dp(14f), design.dp(8f), design.dp(14f), design.dp(8f)) },
-            )
             card.addView(footer)
         }
 
@@ -1291,7 +1375,6 @@ class OverlayService : Service() {
     companion object {
         private const val CHANNEL = "overlay_lens"
         private const val NOTIFICATION_ID = 4712
-        private const val AUTO_INTERVAL_MS = 2_600L
 
         /** Short captions can turn over in under 3 s, so the transcript polls faster than the lens. */
         private const val TRANSCRIPT_INTERVAL_MS = 1_700L
@@ -1345,7 +1428,6 @@ object OverlayState {
 sealed interface OverlayCommand {
     data object FullScreen : OverlayCommand
     data object SelectRegion : OverlayCommand
-    data object ToggleAuto : OverlayCommand
 }
 
 object OverlayCommands {

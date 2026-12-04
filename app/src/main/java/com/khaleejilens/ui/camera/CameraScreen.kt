@@ -216,11 +216,9 @@ fun CameraScreen(
                             context.startActivity(Permissions.overlayIntent(context))
                         }
                     },
-                    onAuto = {
-                        ScreenCaptureController.pending = OverlayCommand.ToggleAuto
+                    onQuickTranslate = {
                         if (Permissions.canDrawOverlays(context)) {
                             OverlayService.start(context)
-                            ScreenCaptureController.request()
                         } else {
                             context.startActivity(Permissions.overlayIntent(context))
                         }
@@ -348,7 +346,7 @@ private fun ScreenModePanel(
     onScope: (ScreenScope) -> Unit,
     onWhole: () -> Unit,
     onRegion: () -> Unit,
-    onAuto: () -> Unit,
+    onQuickTranslate: () -> Unit,
 ) {
     val palette = LensTheme.palette
     Column(
@@ -393,10 +391,10 @@ private fun ScreenModePanel(
         )
         Spacer(Modifier.height(8.dp))
         ScreenAction(
-            icon = Icons.Rounded.ScreenShare,
-            title = "Auto translate",
-            subtitle = if (running) "Capture is active · re-reads when text changes" else "Starts capture, then watches for new text",
-            onClick = onAuto,
+            icon = Icons.Rounded.Translate,
+            title = "Quick translate",
+            subtitle = "Type or paste text in the floating panel",
+            onClick = onQuickTranslate,
         )
         Spacer(Modifier.height(12.dp))
         if (!running) {

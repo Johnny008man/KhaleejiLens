@@ -57,7 +57,6 @@ class SettingsRepository @Inject constructor(
         val OPACITY = floatPreferencesKey("overlay_opacity")
         val TEXT_SIZE = intPreferencesKey("overlay_text_size")
         val THEME = stringPreferencesKey("theme_mode")
-        val AUTO_TRANSLATE = booleanPreferencesKey("auto_translate")
         val AUTO_COPY = booleanPreferencesKey("auto_copy")
         val SPEAK = booleanPreferencesKey("speak_on_translate")
         val ONBOARDING = booleanPreferencesKey("onboarding_done")
@@ -116,7 +115,6 @@ class SettingsRepository @Inject constructor(
             overlayOpacity = prefs[Keys.OPACITY] ?: 0.94f,
             overlayTextSize = prefs[Keys.TEXT_SIZE] ?: 14,
             themeMode = ThemeMode.fromId(prefs[Keys.THEME]),
-            autoTranslate = prefs[Keys.AUTO_TRANSLATE] ?: true,
             autoCopy = prefs[Keys.AUTO_COPY] ?: false,
             speakOnTranslate = prefs[Keys.SPEAK] ?: false,
             onboardingDone = prefs[Keys.ONBOARDING] ?: false,
@@ -166,7 +164,6 @@ class SettingsRepository @Inject constructor(
     suspend fun setOverlayOpacity(value: Float) = put(Keys.OPACITY, value)
     suspend fun setOverlayTextSize(value: Int) = put(Keys.TEXT_SIZE, value)
     suspend fun setThemeMode(value: ThemeMode) = put(Keys.THEME, value.id)
-    suspend fun setAutoTranslate(value: Boolean) = put(Keys.AUTO_TRANSLATE, value)
     suspend fun setAutoCopy(value: Boolean) = put(Keys.AUTO_COPY, value)
     suspend fun setSpeakOnTranslate(value: Boolean) = put(Keys.SPEAK, value)
     suspend fun setOnboardingDone(value: Boolean) = put(Keys.ONBOARDING, value)

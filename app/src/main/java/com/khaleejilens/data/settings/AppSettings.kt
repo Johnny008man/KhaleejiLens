@@ -52,7 +52,6 @@ data class AppSettings(
     val overlayOpacity: Float = 0.94f,
     val overlayTextSize: Int = 14,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val autoTranslate: Boolean = true,
     val autoCopy: Boolean = false,
     val speakOnTranslate: Boolean = false,
     val onboardingDone: Boolean = false,

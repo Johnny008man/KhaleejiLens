@@ -8,7 +8,7 @@ import android.graphics.RectF
 import android.view.View
 
 /** Action glyphs for the bubble panel, drawn so they follow the overlay palette. */
-enum class LensGlyph { SCREEN, REGION, TRANSCRIPT, AUTO, COPY, OPEN, STOP }
+enum class LensGlyph { SCREEN, REGION, TRANSLATE, TRANSCRIPT, AUTO, COPY, OPEN, STOP }
 
 /**
  * A rounded colour tile with a white glyph, sized by its layout parameters. Drawing instead of
@@ -44,6 +44,7 @@ class GlyphTileView(context: Context, private val design: OverlayDesign, private
         when (glyph) {
             LensGlyph.SCREEN -> drawScreen(canvas, offsetX, offsetY, unit)
             LensGlyph.REGION -> drawRegion(canvas, offsetX, offsetY, unit)
+            LensGlyph.TRANSLATE -> drawTranslate(canvas, offsetX, offsetY, unit)
             LensGlyph.TRANSCRIPT -> drawTranscript(canvas, offsetX, offsetY, unit)
             LensGlyph.AUTO -> drawAuto(canvas, offsetX, offsetY, unit)
             LensGlyph.COPY -> drawCopy(canvas, offsetX, offsetY, unit)
@@ -55,6 +56,7 @@ class GlyphTileView(context: Context, private val design: OverlayDesign, private
     private fun tint(): Int = when (glyph) {
         LensGlyph.SCREEN -> design.accent
         LensGlyph.REGION -> 0xFF2E5BDB.toInt()
+        LensGlyph.TRANSLATE -> design.accent
         LensGlyph.TRANSCRIPT -> 0xFF6A3DE8.toInt()
         LensGlyph.AUTO -> 0xFFB57500.toInt()
         LensGlyph.COPY -> 0xFFC23A66.toInt()
@@ -87,6 +89,23 @@ class GlyphTileView(context: Context, private val design: OverlayDesign, private
         canvas.drawRoundRect(x + 0.8f * u, y + 3f * u, x + 15.2f * u, y + 13f * u, 1.6f * u, 1.6f * u, stroke)
         canvas.drawLine(x + 3.6f * u, y + 6.9f * u, x + 12.4f * u, y + 6.9f * u, stroke)
         canvas.drawLine(x + 3.6f * u, y + 9.9f * u, x + 9.8f * u, y + 9.9f * u, stroke)
+    }
+
+    private fun drawTranslate(canvas: Canvas, x: Float, y: Float, u: Float) {
+        path.reset()
+        path.moveTo(x + 1.6f * u, y + 14.2f * u)
+        path.lineTo(x + 5.4f * u, y + 2.2f * u)
+        path.lineTo(x + 9.2f * u, y + 14.2f * u)
+        path.moveTo(x + 3f * u, y + 9.8f * u)
+        path.lineTo(x + 7.8f * u, y + 9.8f * u)
+        canvas.drawPath(path, stroke)
+        path.reset()
+        path.moveTo(x + 11.2f * u, y + 8.4f * u)
+        path.lineTo(x + 15.4f * u, y + 8.4f * u)
+        path.moveTo(x + 13.2f * u, y + 6.2f * u)
+        path.lineTo(x + 15.4f * u, y + 8.4f * u)
+        path.lineTo(x + 13.2f * u, y + 10.6f * u)
+        canvas.drawPath(path, stroke)
     }
 
     private fun drawAuto(canvas: Canvas, x: Float, y: Float, u: Float) {
