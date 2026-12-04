@@ -1,0 +1,133 @@
+package com.khaleejilens.ui.chat
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.khaleejilens.data.provider.ChatTurn
+import com.khaleejilens.data.provider.ProviderException
+import com.khaleejilens.data.repository.ChatRepository
+import com.khaleejilens.data.settings.AppSettings
+import com.khaleejilens.data.settings.SettingsRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class ChatLine(
+    val id: Long,
+    val fromUser: Boolean,
+    val text: String,
+    val pending: Boolean = false,
+)
+
+data class ChatUiState(
+    val lines: List<ChatLine> = emptyList(),
+    val input: String = "",
+    val sending: Boolean = false,
+    val error: String? = null,
+    val settings: AppSettings = AppSettings(),
+    val needsKey: Boolean = false,
+)
+
+@HiltViewModel
+class ChatViewModel @Inject constructor(
+    private val chat: ChatRepository,
+    private val settingsRepo: SettingsRepository,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(ChatUiState())
+    val state: StateFlow<ChatUiState> = _state.asStateFlow()
+
+    private var nextId = 1L
+    private var job: Job? = null
+
+    init {
+        viewModelScope.launch {
+            settingsRepo.settings.collect { settings ->
+                _state.update { it.copy(settings = settings, needsKey = !settings.hasKey) }
+            }
+        }
+        viewModelScope.launch {
+            chat.session.collect { turns ->
+                _state.update { current ->
+                    if (current.sending) current
+                    else current.copy(lines = turns.map { line(it) })
+                }
+            }
+        }
+    }
+
+    private fun line(turn: ChatTurn) = ChatLine(nextId++, turn.fromUser, turn.text)
+
+    fun onInputChanged(value: String) {
+        _state.update { it.copy(input = value, error = null) }
+    }
+
+    fun suggest(text: String) {
+        _state.update { it.copy(input = text, error = null) }
+    }
+
+    fun clear() {
+        job?.cancel()
+        chat.clear()
+        _state.update { it.copy(lines = emptyList(), input = "", sending = false, error = null) }
+    }
+
+    fun dismissError() {
+        _state.update { it.copy(error = null) }
+    }
+
+    fun send(text: String = _state.value.input) {
+        val prompt = text.trim()
+        if (prompt.isEmpty() || _state.value.sending) return
+        if (!_state.value.settings.hasKey) {
+            _state.update { it.copy(needsKey = true) }
+            return
+        }
+        val history = _state.value.lines.filterNot { it.pending }.map { ChatTurn(it.fromUser, it.text) } +
+            ChatTurn(fromUser = true, text = prompt)
+        val pendingId = nextId++
+        _state.update {
+            it.copy(
+                lines = it.lines + ChatLine(nextId++, fromUser = true, text = prompt) +
+                    ChatLine(pendingId, fromUser = false, text = "", pending = true),
+                input = "",
+                sending = true,
+                error = null,
+                needsKey = false,
+            )
+        }
+        job = viewModelScope.launch {
+            try {
+                val answer = chat.reply(history).trim()
+                if (answer.isEmpty()) throw ProviderException("The assistant sent an empty answer. Try again.")
+                chat.remember(history + ChatTurn(fromUser = false, text = answer))
+                _state.update { state ->
+                    state.copy(
+                        lines = state.lines.map {
+                            if (it.id == pendingId) it.copy(text = answer, pending = false) else it
+                        },
+                        sending = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = (e as? ProviderException)?.message?.takeIf { it.isNotBlank() }
+                    ?: e.message?.takeIf { it.isNotBlank() }
+                    ?: "The assistant did not answer. Try again or switch model in Settings."
+                _state.update { state ->
+                    state.copy(
+                        lines = state.lines.filterNot { it.id == pendingId },
+                        sending = false,
+                        error = message,
+                    )
+                }
+            }
+        }
+    }
+}

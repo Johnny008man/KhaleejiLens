@@ -76,4 +76,19 @@
     <string name="settings_transcript_note">Translates the subtitles of a video you are watching, line by line, into your chosen dialect</string>
     <string name="settings_transcript_start">Start</string>
     <string name="settings_transcript_permission">Grant overlay permission first</string>
+    <string name="chat_title">Chat</string>
+    <string name="chat_subtitle">Ask about any word, dialect or phrase</string>
+    <string name="chat_placeholder">Ask about a word, a dialect, a phrase…</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_clear">Clear chat</string>
+    <string name="chat_empty_title">Start a conversation</string>
+    <string name="chat_empty_body">Answers come from your own API key, so nothing is stored on our servers. Ask in English or Arabic.</string>
+    <string name="chat_q1">How do I say “thank you very much” in Omani?</string>
+    <string name="chat_q2">What does “عاش من شافك” mean and how do I reply?</string>
+    <string name="chat_q3">What is the difference between Kuwaiti and Emirati for “what are you doing”?</string>
+    <string name="chat_q4">Translate “Where is the metro?” into Gulf, Hijazi and Moroccan.</string>
+    <string name="chat_thinking">Thinking…</string>
+    <string name="chat_need_key">Add an API key in Settings and the chat can answer.</string>
+    <string name="chat_copy">Copy reply</string>
+    <string name="chat_dismiss">Dismiss</string>
 </resources>

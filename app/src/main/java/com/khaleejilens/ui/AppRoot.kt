@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Translate
@@ -43,6 +44,7 @@ import com.khaleejilens.ui.onboarding.OnboardingScreen
 import com.khaleejilens.ui.settings.SettingsScreen
 import com.khaleejilens.ui.settings.SettingsViewModel
 import com.khaleejilens.ui.theme.LensTheme
+import com.khaleejilens.ui.chat.ChatScreen
 import com.khaleejilens.ui.translate.TranslateScreen
 import com.khaleejilens.ui.translate.TranslateViewModel
 import com.khaleejilens.ui.wordbook.WordbookScreen
@@ -53,6 +55,7 @@ private data class Destination(val route: String, val label: String, val icon: I
 
 private val destinations = listOf(
     Destination("translate", "Translate", Icons.Rounded.Translate),
+    Destination("chat", "Chat", Icons.Rounded.Forum),
     Destination("wordbook", "Wordbook", Icons.Rounded.Style),
     Destination("lens", "Lens", Icons.Rounded.CenterFocusStrong),
     Destination("settings", "Settings", Icons.Rounded.Settings),
@@ -165,6 +168,9 @@ private fun MainShell(onRequestCapture: () -> Unit) {
                         viewModel = viewModel,
                         onOpenSettings = { navController.navigate("settings") },
                     )
+                }
+                composable("chat") {
+                    ChatScreen()
                 }
                 composable("wordbook") {
                     val viewModel: WordbookViewModel = hiltViewModel()

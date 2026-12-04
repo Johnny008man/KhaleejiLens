@@ -42,15 +42,39 @@ class HttpProviders(
         system: String,
         user: String,
         onDelta: (String) -> Unit,
+    ): String = chat(config, system, listOf(ChatTurn(fromUser = true, text = user)), onDelta)
+
+    /** A multi-turn conversation, so the assistant remembers what was already said. */
+    suspend fun chat(
+        config: ProviderConfig,
+        system: String,
+        turns: List<ChatTurn>,
+        onDelta: (String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
+        val folded = foldTurns(turns)
+        if (folded.isEmpty()) throw ProviderException("There is nothing to send yet.")
         when (config.kind.wire) {
-            Wire.ANTHROPIC -> anthropic(config, system, user, onDelta)
-            Wire.GEMINI -> gemini(config, system, user, onDelta)
-            Wire.OPENAI -> openAiCompatible(config, system, user, onDelta)
+            Wire.ANTHROPIC -> anthropic(config, system, folded, onDelta)
+            Wire.GEMINI -> gemini(config, system, folded, onDelta)
+            Wire.OPENAI -> openAiCompatible(config, system, folded, onDelta)
         }
     }
 
-    private fun anthropic(config: ProviderConfig, system: String, user: String, onDelta: (String) -> Unit): String {
+    /** Vendors expect alternating roles; a second user turn after a failed reply folds into one. */
+    private fun foldTurns(turns: List<ChatTurn>): List<ChatTurn> {
+        val out = mutableListOf<ChatTurn>()
+        turns.forEach { turn ->
+            val last = out.lastOrNull()
+            if (last != null && last.fromUser == turn.fromUser) {
+                out[out.lastIndex] = last.copy(text = last.text + "\n\n" + turn.text)
+            } else {
+                out += turn
+            }
+        }
+        return out
+    }
+
+    private fun anthropic(config: ProviderConfig, system: String, turns: List<ChatTurn>, onDelta: (String) -> Unit): String {
         val body = buildJsonObject {
             put("model", config.effectiveModel)
             put("max_tokens", config.maxTokens)
@@ -58,10 +82,12 @@ class HttpProviders(
             put("stream", true)
             put("system", system)
             put("messages", buildJsonArray {
-                add(buildJsonObject {
-                    put("role", "user")
-                    put("content", user)
-                })
+                turns.forEach { turn ->
+                    add(buildJsonObject {
+                        put("role", if (turn.fromUser) "user" else "assistant")
+                        put("content", turn.text)
+                    })
+                }
             })
         }
         val request = Request.Builder()
@@ -78,11 +104,11 @@ class HttpProviders(
         }.also { onDelta(it) }
     }
 
-    private fun gemini(config: ProviderConfig, system: String, user: String, onDelta: (String) -> Unit): String {
+    private fun gemini(config: ProviderConfig, system: String, turns: List<ChatTurn>, onDelta: (String) -> Unit): String {
         // One unknown knob fails the whole request with a bare "invalid argument", and the
         // families disagree: Gemini 3 rejects `temperature` and `thinkingBudget`, Gemma rejects
         // `systemInstruction`. Each stage drops one, so one key works across model versions.
-        val bodies = geminiBodies(config, system, user)
+        val bodies = geminiBodies(config, system, turns)
         val cacheKey = "${config.geminiBaseUrl}|${config.geminiModel}|${config.apiKey.hashCode()}"
         val tried = LinkedHashSet<String>()
         var emitted = false
@@ -133,7 +159,10 @@ class HttpProviders(
     }
 
     /** Request bodies from fullest to most compatible, so a rejected knob costs a retry, not the answer. */
-    internal fun geminiBodies(config: ProviderConfig, system: String, user: String): List<JsonObject> {
+    internal fun geminiBodies(config: ProviderConfig, system: String, user: String): List<JsonObject> =
+        geminiBodies(config, system, listOf(ChatTurn(fromUser = true, text = user)))
+
+    internal fun geminiBodies(config: ProviderConfig, system: String, turns: List<ChatTurn>): List<JsonObject> {
         fun body(temperature: Boolean, jsonMode: Boolean, thinking: String?, inlineSystem: Boolean): JsonObject =
             buildJsonObject {
                 if (!inlineSystem) {
@@ -142,12 +171,15 @@ class HttpProviders(
                     }
                 }
                 put("contents", buildJsonArray {
-                    add(buildJsonObject {
-                        put("role", "user")
-                        put("parts", buildJsonArray {
-                            add(buildJsonObject { put("text", if (inlineSystem) "$system\n\n$user" else user) })
+                    turns.forEachIndexed { index, turn ->
+                        add(buildJsonObject {
+                            put("role", if (turn.fromUser) "user" else "model")
+                            put("parts", buildJsonArray {
+                                val prefix = if (inlineSystem && index == 0) "$system\n\n" else ""
+                                add(buildJsonObject { put("text", prefix + turn.text) })
+                            })
                         })
-                    })
+                    }
                 })
                 putJsonObject("generationConfig") {
                     if (temperature) put("temperature", config.temperature)
@@ -338,12 +370,12 @@ class HttpProviders(
      * instead of SSE, and Azure wants an api-key header. Every 400 that names one of those is
      * retried with that parameter fixed, so one card works across vendors.
      */
-    private fun openAiCompatible(config: ProviderConfig, system: String, user: String, onDelta: (String) -> Unit): String {
+    private fun openAiCompatible(config: ProviderConfig, system: String, turns: List<ChatTurn>, onDelta: (String) -> Unit): String {
         var params = ChatParams()
         var last: ProviderException? = null
         repeat(4) {
             try {
-                val text = sendChat(config, system, user, params)
+                val text = sendChat(config, system, turns, params)
                 onDelta(text)
                 return text
             } catch (e: ProviderException) {
@@ -365,7 +397,7 @@ class HttpProviders(
         throw last ?: ProviderException("The provider did not answer.")
     }
 
-    private fun sendChat(config: ProviderConfig, system: String, user: String, params: ChatParams): String {
+    private fun sendChat(config: ProviderConfig, system: String, turns: List<ChatTurn>, params: ChatParams): String {
         val body = buildJsonObject {
             put("model", config.effectiveModel)
             if (params.stream) put("stream", true)
@@ -376,10 +408,12 @@ class HttpProviders(
                     put("role", "system")
                     put("content", system)
                 })
-                add(buildJsonObject {
-                    put("role", "user")
-                    put("content", user)
-                })
+                turns.forEach { turn ->
+                    add(buildJsonObject {
+                        put("role", if (turn.fromUser) "user" else "assistant")
+                        put("content", turn.text)
+                    })
+                }
             })
         }
         val request = Request.Builder()
@@ -551,6 +585,16 @@ class ProviderRegistry(private val providers: HttpProviders) {
 
     suspend fun geminiModels(config: ProviderConfig): List<String> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { providers.geminiModels(config) }
+
+    /** A multi-turn chat with the configured provider, used by the chat box. */
+    suspend fun chat(
+        config: ProviderConfig,
+        system: String,
+        turns: List<ChatTurn>,
+        onDelta: (String) -> Unit = {},
+    ): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        providers.chat(config, system, turns, onDelta)
+    }
 
     fun providerFor(kind: ProviderKind): TranslationProvider = object : TranslationProvider {
         override val kind: ProviderKind = kind

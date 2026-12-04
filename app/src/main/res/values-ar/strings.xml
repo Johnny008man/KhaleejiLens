@@ -88,4 +88,19 @@
     <string name="settings_transcript_note">يترجم الترجمة النصية للفيديو الذي تشاهده، سطرًا سطرًا، إلى لهجتك</string>
     <string name="settings_transcript_start">ابدأ</string>
     <string name="settings_transcript_permission">امنح إذن التراكب أول</string>
+    <string name="chat_title">محادثة</string>
+    <string name="chat_subtitle">اسأل عن أي كلمة أو لهجة أو عبارة</string>
+    <string name="chat_placeholder">اسأل عن كلمة أو لهجة أو عبارة…</string>
+    <string name="chat_send">إرسال</string>
+    <string name="chat_clear">مسح المحادثة</string>
+    <string name="chat_empty_title">ابدأ المحادثة</string>
+    <string name="chat_empty_body">الردود تأتي من مفتاحك الخاص، ولا شيء يُحفظ على خوادمنا. اكتب بالإنجليزية أو العربية.</string>
+    <string name="chat_q1">كيف أقول «شكرًا جزيلًا» باللهجة العمانية؟</string>
+    <string name="chat_q2">ماذا تعني «عاش من شافك» وكيف أردّ عليها؟</string>
+    <string name="chat_q3">ما الفرق بين الكويتي والإماراتي في «شو تسوي»؟</string>
+    <string name="chat_q4">ترجم «وين المترو؟» إلى الخليجي والحجازي والمغربي.</string>
+    <string name="chat_thinking">يفكّر…</string>
+    <string name="chat_need_key">أضف مفتاح API في الإعدادات لتتمكن المحادثة من الرد.</string>
+    <string name="chat_copy">نسخ الرد</string>
+    <string name="chat_dismiss">إغلاق</string>
 </resources>

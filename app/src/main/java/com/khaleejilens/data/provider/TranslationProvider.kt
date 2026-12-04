@@ -5,6 +5,9 @@ import kotlinx.serialization.Serializable
 /** How a provider is spoken to. Most vendors expose the OpenAI chat-completions schema. */
 enum class Wire { ANTHROPIC, GEMINI, OPENAI }
 
+/** One message in a conversation; `fromUser` picks the user/assistant role for each vendor. */
+data class ChatTurn(val fromUser: Boolean, val text: String)
+
 /** What it costs to start with a company, shown as a badge beside its name in Settings. */
 enum class ProviderAccess(val label: String) {
     FREE("Free"),
