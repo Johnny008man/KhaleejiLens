@@ -52,6 +52,8 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -194,7 +196,13 @@ fun TranslateScreen(
                                 onClick = { sourcePickerOpen = true },
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            Spacer(Modifier.height(10.dp))
+                            SwapDirectionButton(
+                                vertical = true,
+                                onClick = viewModel::swapDirection,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .padding(vertical = 6.dp),
+                            )
                             TargetSelector(
                                 settings = state.settings,
                                 onClick = { pickerOpen = true },
@@ -204,13 +212,17 @@ fun TranslateScreen(
                     } else {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.Bottom,
                         ) {
                             SourceSelector(
                                 settings = state.settings,
                                 onClick = { sourcePickerOpen = true },
                                 modifier = Modifier.weight(0.38f),
+                            )
+                            SwapDirectionButton(
+                                vertical = false,
+                                onClick = viewModel::swapDirection,
                             )
                             TargetSelector(
                                 settings = state.settings,
@@ -481,6 +493,31 @@ private fun TranslateHeader(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SwapDirectionButton(
+    vertical: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LensTheme.palette
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(palette.surfaceAlt)
+            .border(1.dp, palette.border, CircleShape)
+            .pressable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = if (vertical) Icons.Rounded.SwapVert else Icons.Rounded.SwapHoriz,
+            contentDescription = stringResource(R.string.swap_direction),
+            tint = palette.accent,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 

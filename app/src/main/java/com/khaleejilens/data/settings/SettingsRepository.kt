@@ -130,6 +130,15 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setTargetLanguage(value: Language) = put(Keys.TARGET_LANG, value.id)
     suspend fun setSource(value: SourceLanguage) = put(Keys.SOURCE, value.id)
+
+    /** Both halves of the direction in one write, so a swap is never half applied. */
+    suspend fun setDirection(source: SourceLanguage, language: Language?, dialect: Dialect) {
+        context.settingsStore.edit { prefs ->
+            prefs[Keys.SOURCE] = source.id
+            prefs[Keys.TARGET] = dialect.id
+            if (language == null) prefs.remove(Keys.TARGET_LANG) else prefs[Keys.TARGET_LANG] = language.id
+        }
+    }
     suspend fun setGender(value: Gender) = put(Keys.GENDER, value.id)
     suspend fun setRegister(value: Register) = put(Keys.REGISTER, value.id)
     suspend fun setDomain(value: Domain) = put(Keys.DOMAIN, value.id)

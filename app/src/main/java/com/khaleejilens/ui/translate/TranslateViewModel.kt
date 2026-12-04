@@ -15,6 +15,7 @@ import com.khaleejilens.domain.model.Dialect
 import com.khaleejilens.domain.model.Domain
 import com.khaleejilens.domain.model.Gender
 import com.khaleejilens.domain.model.Language
+import com.khaleejilens.domain.model.Languages
 import com.khaleejilens.domain.model.Register
 import com.khaleejilens.domain.model.SourceLanguage
 import com.khaleejilens.domain.model.TranslationRequest
@@ -115,6 +116,44 @@ class TranslateViewModel @Inject constructor(
     }
 
     fun setSource(source: SourceLanguage) = viewModelScope.launch { settingsRepo.setSource(source) }
+
+    /**
+     * Flip the pair: the target becomes the source, and the old source becomes the target — so a
+     * Gulf dialect target with a language source turns into that language target with the dialect
+     * as source, and the arrow flips back on the next tap.
+     *
+     * Auto-detect and Arabizi are not translation targets, so when one of them was the source the
+     * new target falls back to the language the typed text is actually in.
+     */
+    fun swapDirection() {
+        viewModelScope.launch {
+            val snapshot = _state.value
+            val current = snapshot.settings
+            val newSource = current.targetLanguage?.let { SourceLanguage.of(it) }
+                ?: SourceLanguage.of(current.targetDialect)
+            val oldSource = current.sourceLanguage
+            val flipped = when (oldSource.kind) {
+                SourceLanguage.Kind.LANGUAGE -> Languages.fromId(oldSource.id)
+                    ?.let { current.withLanguage(it) }
+                    ?: current.withLanguage(scriptLanguage(snapshot.scriptKind))
+                SourceLanguage.Kind.DIALECT -> current.withDialect(
+                    Dialect.fromId(oldSource.id.removePrefix("d:")),
+                )
+                else -> current.withLanguage(scriptLanguage(snapshot.scriptKind))
+            }
+            val next = flipped.copy(sourceLanguage = newSource)
+            _state.update { it.copy(settings = next) }
+            settingsRepo.setDirection(newSource, next.targetLanguage, next.targetDialect)
+            if (snapshot.input.isNotBlank() && snapshot.result != null) translate()
+        }
+    }
+
+    private fun scriptLanguage(script: ScriptKind): Language =
+        if (script == ScriptKind.ARABIC || script == ScriptKind.ARABIC_LATIN) {
+            Languages.arabic
+        } else {
+            Languages.fromId("en") ?: Languages.arabic
+        }
 
     fun onPaste(text: String) {
         onInputChanged(text)
