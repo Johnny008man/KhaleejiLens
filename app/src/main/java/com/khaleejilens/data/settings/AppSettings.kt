@@ -8,6 +8,7 @@ import com.khaleejilens.domain.model.Register
 import com.khaleejilens.domain.model.SourceLanguage
 import com.khaleejilens.data.provider.ProviderConfig
 import com.khaleejilens.data.provider.ProviderKind
+import com.khaleejilens.domain.engine.ChatMode
 
 enum class ScreenScope(val id: String, val label: String) {
     FULL("full", "Whole screen"),
@@ -56,6 +57,11 @@ data class AppSettings(
     val speakOnTranslate: Boolean = false,
     val onboardingDone: Boolean = false,
     val screenConsent: Boolean = false,
+    /** Assistant, free chat or roleplay, and the character picked for roleplay. */
+    val chatMode: ChatMode = ChatMode.ASSISTANT,
+    val chatPersona: String = "friend",
+    /** Reads every chat/roleplay answer aloud, so talking feels like a conversation. */
+    val chatVoice: Boolean = true,
 ) {
     /** What the translator is writing into: a world language, otherwise the Gulf dialect. */
     val targetKey: String get() = targetLanguage?.key ?: targetDialect.id

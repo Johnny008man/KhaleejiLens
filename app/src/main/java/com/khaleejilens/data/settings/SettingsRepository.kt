@@ -14,6 +14,7 @@ import com.khaleejilens.data.provider.ProviderKind
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.khaleejilens.domain.model.Dialect
 import com.khaleejilens.domain.model.Domain
+import com.khaleejilens.domain.engine.ChatMode
 import com.khaleejilens.domain.model.Gender
 import com.khaleejilens.domain.model.Language
 import com.khaleejilens.domain.model.Languages
@@ -62,6 +63,9 @@ class SettingsRepository @Inject constructor(
         val ONBOARDING = booleanPreferencesKey("onboarding_done")
         val CONSENT = booleanPreferencesKey("screen_consent")
         val CHAT = stringPreferencesKey("chat_transcript")
+        val CHAT_MODE = stringPreferencesKey("chat_mode")
+        val CHAT_PERSONA = stringPreferencesKey("chat_persona")
+        val CHAT_VOICE = booleanPreferencesKey("chat_voice")
         fun key(kind: ProviderKind) = stringPreferencesKey(ProviderProfiles.keyName(kind))
         fun model(kind: ProviderKind) = stringPreferencesKey(ProviderProfiles.modelName(kind))
         fun baseUrl(kind: ProviderKind) = stringPreferencesKey(ProviderProfiles.baseUrlName(kind))
@@ -117,6 +121,9 @@ class SettingsRepository @Inject constructor(
             speakOnTranslate = prefs[Keys.SPEAK] ?: false,
             onboardingDone = prefs[Keys.ONBOARDING] ?: false,
             screenConsent = prefs[Keys.CONSENT] ?: false,
+            chatMode = ChatMode.fromId(prefs[Keys.CHAT_MODE]),
+            chatPersona = prefs[Keys.CHAT_PERSONA] ?: "friend",
+            chatVoice = prefs[Keys.CHAT_VOICE] ?: true,
         )
     }
 
@@ -164,6 +171,9 @@ class SettingsRepository @Inject constructor(
     suspend fun setSpeakOnTranslate(value: Boolean) = put(Keys.SPEAK, value)
     suspend fun setOnboardingDone(value: Boolean) = put(Keys.ONBOARDING, value)
     suspend fun setScreenConsent(value: Boolean) = put(Keys.CONSENT, value)
+    suspend fun setChatMode(value: ChatMode) = put(Keys.CHAT_MODE, value.id)
+    suspend fun setChatPersona(value: String) = put(Keys.CHAT_PERSONA, value)
+    suspend fun setChatVoice(value: Boolean) = put(Keys.CHAT_VOICE, value)
 
     /** The chat transcript is one JSON string, so the settings flow never churns on it. */
     suspend fun chatTranscript(): String? = context.settingsStore.data.first()[Keys.CHAT]

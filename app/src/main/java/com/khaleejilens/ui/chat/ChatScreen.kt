@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.khaleejilens.ui.chat
 
 import androidx.compose.foundation.background
@@ -5,6 +7,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -36,6 +41,7 @@ import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.StopCircle
+import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -69,6 +75,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.khaleejilens.R
 import com.khaleejilens.data.provider.ProviderKind
+import com.khaleejilens.domain.engine.ChatMode
+import com.khaleejilens.domain.engine.ChatPersona
+import com.khaleejilens.domain.engine.ChatPersonas
 import com.khaleejilens.domain.engine.DialectGuide
 import com.khaleejilens.domain.engine.DialectGuides
 import com.khaleejilens.domain.engine.GuidePhrase
@@ -102,6 +111,10 @@ fun ChatScreen(vm: ChatViewModel = hiltViewModel()) {
         onSpeakLine = vm::speakLine,
         onStopSpeaking = vm::stopSpeaking,
         onAskAbout = vm::askAbout,
+        onPickMode = vm::chooseMode,
+        onPickPersona = vm::choosePersona,
+        onHint = vm::askHint,
+        onToggleVoice = vm::toggleVoice,
     )
 }
 
@@ -121,6 +134,10 @@ fun ChatScreen(
     onSpeakLine: (ChatLine) -> Unit = {},
     onStopSpeaking: () -> Unit = {},
     onAskAbout: () -> Unit = {},
+    onPickMode: (ChatMode) -> Unit = {},
+    onPickPersona: (ChatPersona) -> Unit = {},
+    onHint: () -> Unit = {},
+    onToggleVoice: () -> Unit = {},
 ) {
     val palette = LensTheme.palette
     val listState = rememberLazyListState()
@@ -144,26 +161,34 @@ fun ChatScreen(
                 provider = state.settings.provider,
                 saved = state.settings.savedProviders,
                 dialect = state.settings.targetDialect,
+                mode = state.mode,
+                persona = state.persona,
+                voice = state.settings.chatVoice,
                 canClear = state.lines.isNotEmpty(),
                 onClear = onClear,
                 onPickProvider = onPickProvider,
+                onPickMode = onPickMode,
+                onPickPersona = onPickPersona,
+                onToggleVoice = onToggleVoice,
                 onPickDialect = {
                     onPickDialect(it)
                     guideSignal++
                 },
             )
 
-            GuideBar(
-                guide = guide,
-                openSignal = guideSignal,
-                speaking = state.speaking == GUIDE_TOKEN,
-                onSpeak = { if (state.speaking == GUIDE_TOKEN) onStopSpeaking() else onSpeakGuide() },
-                onAsk = onAskAbout,
-            )
+            if (state.mode == ChatMode.ASSISTANT) {
+                GuideBar(
+                    guide = guide,
+                    openSignal = guideSignal,
+                    speaking = state.speaking == GUIDE_TOKEN,
+                    onSpeak = { if (state.speaking == GUIDE_TOKEN) onStopSpeaking() else onSpeakGuide() },
+                    onAsk = onAskAbout,
+                )
+            }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (state.lines.isEmpty()) {
-                    EmptyChat(onSuggestion = onSuggestion)
+                    EmptyChat(mode = state.mode, persona = state.persona, onSuggestion = onSuggestion)
                 } else {
                     LazyColumn(
                         state = listState,
@@ -232,9 +257,13 @@ fun ChatScreen(
             InputBar(
                 input = state.input,
                 sending = state.sending,
+                mode = state.mode,
+                canHint = state.lines.isNotEmpty() && !state.lines.last().fromUser && !state.sending,
+                hinting = state.hinting,
                 onInput = onInput,
                 onSend = onSend,
                 onStop = onStop,
+                onHint = onHint,
             )
         }
     }
@@ -245,9 +274,15 @@ private fun ChatHeader(
     provider: ProviderKind,
     saved: Set<ProviderKind>,
     dialect: Dialect,
+    mode: ChatMode,
+    persona: ChatPersona,
+    voice: Boolean,
     canClear: Boolean,
     onClear: () -> Unit,
     onPickProvider: (ProviderKind) -> Unit,
+    onPickMode: (ChatMode) -> Unit,
+    onPickPersona: (ChatPersona) -> Unit,
+    onToggleVoice: () -> Unit,
     onPickDialect: (Dialect) -> Unit,
 ) {
     val palette = LensTheme.palette
@@ -256,7 +291,13 @@ private fun ChatHeader(
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.chat_title), style = MaterialTheme.typography.headlineSmall, color = palette.text)
                 Text(
-                    stringResource(R.string.chat_subtitle),
+                    stringResource(
+                        when (mode) {
+                            ChatMode.ASSISTANT -> R.string.chat_subtitle
+                            ChatMode.CHAT -> R.string.chat_subtitle_chat
+                            ChatMode.ROLEPLAY -> R.string.chat_subtitle_roleplay
+                        },
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textMuted,
                     maxLines = 2,
@@ -269,14 +310,142 @@ private fun ChatHeader(
                 }
             }
         }
-        Row(
+        FlowRow(
             Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             DialectChip(dialect, onPickDialect)
-            Spacer(Modifier.width(8.dp))
             ProviderChip(provider, saved, onPickProvider)
+            ModeChip(mode, onPickMode)
+            if (mode == ChatMode.ROLEPLAY) PersonaChip(persona, onPickPersona)
+            if (mode != ChatMode.ASSISTANT) VoiceChip(voice, onToggleVoice)
+        }
+    }
+}
+
+/** Assistant, free chat or roleplay; switching starts a clean conversation. */
+@Composable
+private fun ModeChip(mode: ChatMode, onPick: (ChatMode) -> Unit) {
+    val palette = LensTheme.palette
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Surface(color = palette.surfaceAlt, shape = RoundedCornerShape(50), onClick = { open = true }) {
+            Row(
+                Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(modeLabel(mode)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textMuted,
+                    maxLines = 1,
+                )
+                Icon(
+                    Icons.Rounded.ExpandMore,
+                    stringResource(R.string.chat_mode),
+                    tint = palette.textMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            ChatMode.entries.forEach { entry ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(modeLabel(entry))) },
+                    onClick = {
+                        open = false
+                        onPick(entry)
+                    },
+                    trailingIcon = if (entry == mode) {
+                        { Icon(Icons.Rounded.Check, null, tint = palette.accent) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun modeLabel(mode: ChatMode): Int = when (mode) {
+    ChatMode.ASSISTANT -> R.string.chat_mode_assistant
+    ChatMode.CHAT -> R.string.chat_mode_chat
+    ChatMode.ROLEPLAY -> R.string.chat_mode_roleplay
+}
+
+/** Reads answers aloud while talking; off makes chat silent. */
+@Composable
+private fun VoiceChip(voice: Boolean, onToggle: () -> Unit) {
+    val palette = LensTheme.palette
+    Surface(
+        color = if (voice) palette.accentSoft else palette.surfaceAlt,
+        shape = RoundedCornerShape(50),
+        onClick = onToggle,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                if (voice) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                stringResource(R.string.chat_voice),
+                tint = if (voice) palette.accentDeep else palette.textMuted,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                stringResource(R.string.chat_voice),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (voice) palette.accentDeep else palette.textMuted,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** The character you are talking to in roleplay mode. */
+@Composable
+private fun PersonaChip(persona: ChatPersona, onPick: (ChatPersona) -> Unit) {
+    val palette = LensTheme.palette
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Surface(color = palette.accentSoft, shape = RoundedCornerShape(50), onClick = { open = true }) {
+            Row(
+                Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    persona.labelEn,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.accentDeep,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 116.dp),
+                )
+                Icon(
+                    Icons.Rounded.ExpandMore,
+                    stringResource(R.string.chat_persona),
+                    tint = palette.accentDeep,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            ChatPersonas.all.forEach { entry ->
+                DropdownMenuItem(
+                    text = { Text("${entry.labelEn}  ·  ${entry.labelAr}") },
+                    onClick = {
+                        open = false
+                        onPick(entry)
+                    },
+                    trailingIcon = if (entry.id == persona.id) {
+                        { Icon(Icons.Rounded.Check, null, tint = palette.accent) }
+                    } else {
+                        null
+                    },
+                )
+            }
         }
     }
 }
@@ -386,9 +555,24 @@ private fun ProviderChip(
 }
 
 @Composable
-private fun EmptyChat(onSuggestion: (String) -> Unit) {
+private fun EmptyChat(mode: ChatMode, persona: ChatPersona, onSuggestion: (String) -> Unit) {
     val palette = LensTheme.palette
     val compact = LocalConfiguration.current.screenHeightDp < 640
+    val title = when (mode) {
+        ChatMode.ASSISTANT -> R.string.chat_empty_title
+        ChatMode.CHAT -> R.string.chat_empty_title_chat
+        ChatMode.ROLEPLAY -> R.string.chat_empty_title_roleplay
+    }
+    val body = when (mode) {
+        ChatMode.ASSISTANT -> R.string.chat_empty_body
+        ChatMode.CHAT -> R.string.chat_empty_body_chat
+        ChatMode.ROLEPLAY -> R.string.chat_empty_body_roleplay
+    }
+    val suggestions = if (mode == ChatMode.ASSISTANT) {
+        listOf(R.string.chat_q1, R.string.chat_q2, R.string.chat_q3, R.string.chat_q4)
+    } else {
+        listOf(R.string.chat_q5, R.string.chat_q6, R.string.chat_q7, R.string.chat_q8)
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
@@ -396,15 +580,15 @@ private fun EmptyChat(onSuggestion: (String) -> Unit) {
             Icon(Icons.Rounded.SmartToy, null, tint = palette.accent, modifier = Modifier.size(40.dp))
             Spacer(Modifier.height(10.dp))
         }
-        Text(stringResource(R.string.chat_empty_title), style = MaterialTheme.typography.titleLarge, color = palette.text)
+        Text(stringResource(title), style = MaterialTheme.typography.titleLarge, color = palette.text)
         Spacer(Modifier.height(4.dp))
         Text(
-            stringResource(R.string.chat_empty_body),
+            stringResource(body, persona.labelEn),
             style = MaterialTheme.typography.bodyMedium,
             color = palette.textMuted,
         )
         Spacer(Modifier.height(14.dp))
-        listOf(R.string.chat_q1, R.string.chat_q2, R.string.chat_q3, R.string.chat_q4).forEach { id ->
+        suggestions.forEach { id ->
             val text = stringResource(id)
             Surface(
                 color = palette.surface,
@@ -512,11 +696,20 @@ private fun ThinkingBubble() {
 private fun InputBar(
     input: String,
     sending: Boolean,
+    mode: ChatMode,
+    canHint: Boolean,
+    hinting: Boolean,
     onInput: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onHint: () -> Unit,
 ) {
     val palette = LensTheme.palette
+    val placeholder = when (mode) {
+        ChatMode.ASSISTANT -> R.string.chat_placeholder
+        ChatMode.CHAT -> R.string.chat_placeholder_chat
+        ChatMode.ROLEPLAY -> R.string.chat_placeholder_roleplay
+    }
     Surface(color = palette.surface, tonalElevation = 2.dp) {
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
@@ -527,13 +720,30 @@ private fun InputBar(
                 onValueChange = onInput,
                 modifier = Modifier.weight(1f),
                 placeholder = {
-                    Text(stringResource(R.string.chat_placeholder), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(placeholder), style = MaterialTheme.typography.bodyMedium)
                 },
                 shape = RoundedCornerShape(20.dp),
                 maxLines = 4,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { if (input.isNotBlank() && !sending) onSend() }),
             )
+            if (mode != ChatMode.ASSISTANT) {
+                if (hinting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.padding(horizontal = 12.dp).size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = palette.accent,
+                    )
+                } else {
+                    IconButton(onClick = onHint, enabled = canHint) {
+                        Icon(
+                            Icons.Rounded.Lightbulb,
+                            stringResource(R.string.chat_hint),
+                            tint = if (canHint) palette.accentDeep else palette.textMuted,
+                        )
+                    }
+                }
+            }
             if (sending) {
                 IconButton(onClick = onStop) {
                     Icon(Icons.Rounded.StopCircle, stringResource(R.string.chat_stop), tint = palette.accent)

@@ -8,6 +8,9 @@ import com.khaleejilens.data.provider.ProviderKind
 import com.khaleejilens.data.repository.ChatRepository
 import com.khaleejilens.data.settings.AppSettings
 import com.khaleejilens.data.settings.SettingsRepository
+import com.khaleejilens.domain.engine.ChatMode
+import com.khaleejilens.domain.engine.ChatPersona
+import com.khaleejilens.domain.engine.ChatPersonas
 import com.khaleejilens.domain.engine.DialectGuides
 import com.khaleejilens.domain.engine.SpeechText
 import com.khaleejilens.domain.model.Dialect
@@ -39,6 +42,9 @@ data class ChatUiState(
     val settings: AppSettings = AppSettings(),
     val needsKey: Boolean = false,
     val speaking: String? = null,
+    val mode: ChatMode = ChatMode.ASSISTANT,
+    val persona: ChatPersona = ChatPersonas.default,
+    val hinting: Boolean = false,
 )
 
 @HiltViewModel
@@ -64,7 +70,14 @@ class ChatViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             settingsRepo.settings.collect { settings ->
-                _state.update { it.copy(settings = settings, needsKey = !settings.hasKey) }
+                _state.update {
+                    it.copy(
+                        settings = settings,
+                        needsKey = !settings.hasKey,
+                        mode = settings.chatMode,
+                        persona = ChatPersonas.fromId(settings.chatPersona),
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -96,6 +109,111 @@ class ChatViewModel @Inject constructor(
 
     fun dismissError() {
         _state.update { it.copy(error = null) }
+    }
+
+    /**
+     * Assistant, free chat or roleplay. A new mode starts a clean transcript, and roleplay
+     * opens with the character speaking first so the scene is live from the first tap.
+     */
+    fun chooseMode(mode: ChatMode) {
+        if (mode == _state.value.mode) return
+        job?.cancel()
+        job = null
+        viewModelScope.launch {
+            runCatching { settingsRepo.setChatMode(mode) }
+            chat.clear()
+            _state.update {
+                it.copy(lines = emptyList(), input = "", sending = false, error = null, mode = mode)
+            }
+            if (mode == ChatMode.ROLEPLAY) startScene()
+        }
+    }
+
+    fun choosePersona(persona: ChatPersona) {
+        if (persona.id == _state.value.persona.id) return
+        job?.cancel()
+        job = null
+        viewModelScope.launch {
+            runCatching { settingsRepo.setChatPersona(persona.id) }
+            chat.clear()
+            _state.update {
+                it.copy(lines = emptyList(), input = "", sending = false, error = null, persona = persona)
+            }
+            if (_state.value.mode == ChatMode.ROLEPLAY) startScene()
+        }
+    }
+
+    private fun startScene() {
+        if (_state.value.mode != ChatMode.ROLEPLAY) return
+        if (!_state.value.settings.hasKey) {
+            _state.update { it.copy(needsKey = true) }
+            return
+        }
+        val pendingId = nextId++
+        _state.update {
+            it.copy(
+                lines = listOf(ChatLine(pendingId, fromUser = false, text = "", pending = true)),
+                sending = true,
+                error = null,
+                needsKey = false,
+            )
+        }
+        job = viewModelScope.launch {
+            try {
+                val opening = chat.openScene().orEmpty().trim()
+                if (opening.isEmpty()) throw ProviderException("The scene did not start. Tap the character again or type first.")
+                chat.remember(listOf(ChatTurn(fromUser = false, text = opening)))
+                _state.update {
+                    it.copy(lines = listOf(ChatLine(pendingId, fromUser = false, text = opening)), sending = false)
+                }
+                speakAnswer(pendingId, opening)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(lines = emptyList(), sending = false, error = messageOf(e)) }
+            }
+        }
+    }
+
+    /** "What do I say?" — one line the user could send next, dropped into the input box. */
+    fun askHint() {
+        val current = _state.value
+        if (current.sending || current.hinting) return
+        if (!current.settings.hasKey) {
+            _state.update { it.copy(needsKey = true) }
+            return
+        }
+        val history = current.lines.filterNot { it.pending }.map { ChatTurn(it.fromUser, it.text) }
+        if (history.isEmpty() || history.last().fromUser) return
+        _state.update { it.copy(hinting = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val hint = cleanHint(chat.suggestReply(history))
+                _state.update {
+                    it.copy(input = hint.ifBlank { it.input }, hinting = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(hinting = false, error = messageOf(e)) }
+            }
+        }
+    }
+
+    /** The model answers with one line, but a stray label or quote would look broken in the box. */
+    private fun cleanHint(raw: String): String = raw
+        .lineSequence()
+        .map { it.trim() }
+        .firstOrNull { it.isNotEmpty() }
+        .orEmpty()
+        .trim('"', '“', '”', '«', '»', '-', '•', ' ')
+
+    /** Reads every answer aloud while talking, so chat and roleplay feel like a real conversation. */
+    fun toggleVoice() {
+        val next = !_state.value.settings.chatVoice
+        _state.update { it.copy(settings = it.settings.copy(chatVoice = next)) }
+        viewModelScope.launch { runCatching { settingsRepo.setChatVoice(next) } }
+        if (!next) stopSpeaking()
     }
 
     /** Switching the company from inside the chat keeps the conversation; only the key changes. */
@@ -229,12 +347,11 @@ class ChatViewModel @Inject constructor(
                         sending = false,
                     )
                 }
+                speakAnswer(pendingId, answer)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val message = (e as? ProviderException)?.message?.takeIf { it.isNotBlank() }
-                    ?: e.message?.takeIf { it.isNotBlank() }
-                    ?: "The assistant did not answer. Try again or switch model in Settings."
+                val message = messageOf(e)
                 _state.update { state ->
                     state.copy(
                         lines = state.lines.filterNot { it.id == pendingId },
@@ -245,4 +362,18 @@ class ChatViewModel @Inject constructor(
             }
         }
     }
+
+    private fun speakAnswer(lineId: Long, text: String) {
+        val settings = _state.value.settings
+        if (!settings.chatVoice) return
+        if (settings.chatMode == ChatMode.ASSISTANT) return
+        val guide = DialectGuides.of(settings.targetDialect)
+        val tag = if (guide.voiceTag.startsWith("en") && SpeechText.hasArabic(text)) "ar" else guide.voiceTag
+        speak("line:$lineId", text, tag)
+    }
+
+    private fun messageOf(e: Exception): String =
+        (e as? ProviderException)?.message?.takeIf { it.isNotBlank() }
+            ?: e.message?.takeIf { it.isNotBlank() }
+            ?: "The assistant did not answer. Try again or switch model in Settings."
 }
