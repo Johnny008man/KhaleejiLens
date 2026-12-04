@@ -38,9 +38,13 @@ import com.khaleejilens.data.settings.AppSettings
 import com.khaleejilens.data.settings.SettingsRepository
 import com.khaleejilens.domain.engine.CaptionFilter
 import com.khaleejilens.domain.engine.CaptionSpan
+import com.khaleejilens.domain.engine.QuickDirection
 import com.khaleejilens.domain.engine.TextDiff
 import com.khaleejilens.domain.engine.TranscriptBuffer
 import com.khaleejilens.domain.model.Dialect
+import com.khaleejilens.domain.model.Language
+import com.khaleejilens.domain.model.Languages
+import com.khaleejilens.domain.model.SourceLanguage
 import com.khaleejilens.ocr.OcrEngine
 import com.khaleejilens.util.Permissions
 import com.khaleejilens.util.Speech
@@ -55,6 +59,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlin.math.min
@@ -80,7 +85,12 @@ class OverlayService : Service() {
     private var settings: AppSettings = AppSettings()
     private var settingsLoaded = false
     private var translatorContainer: LinearLayout? = null
+    private var translatorBody: LinearLayout? = null
     private var translatorInput: EditText? = null
+    private var pickerHost: LinearLayout? = null
+    private var sourceChipValue: TextView? = null
+    private var targetChipValue: TextView? = null
+    private var quickDirection = QuickDirection()
     private var lastPairs: List<Pair<String, String>> = emptyList()
     private var busy = false
     private var screenWidth = 0
@@ -1031,6 +1041,11 @@ class OverlayService : Service() {
 
     private fun showTranslator() {
         hideTranslator()
+        quickDirection = QuickDirection.of(
+            settings.sourceLanguage,
+            settings.targetLanguage,
+            settings.targetDialect,
+        )
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = design.card(20f)
@@ -1048,9 +1063,21 @@ class OverlayService : Service() {
         )
         header.addView(design.ghostButton("✕", design.muted) { hideTranslator() })
         container.addView(header)
+        val direction = directionRow()
         container.addView(
-            design.textView("${settings.targetFlag} ${settings.targetLabel}", 12f, design.muted),
+            direction,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = design.dp(10f)
+            },
         )
+
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        container.addView(body)
+        val picker = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        container.addView(picker)
 
         val input = EditText(this).apply {
             hint = getString(R.string.overlay_translate_hint)
@@ -1066,7 +1093,7 @@ class OverlayService : Service() {
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
-        container.addView(
+        body.addView(
             input,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = design.dp(8f)
@@ -1077,7 +1104,7 @@ class OverlayService : Service() {
             setTextIsSelectable(true)
             visibility = View.GONE
         }
-        container.addView(
+        body.addView(
             result,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = design.dp(10f)
@@ -1105,7 +1132,12 @@ class OverlayService : Service() {
                         return@launch
                     }
                     try {
-                        val answer = translations.translateTextInline(raw, settings.targetKey, settings.providerConfig(key))
+                        val answer = translations.translateTextInline(
+                            raw,
+                            quickDirection.targetKey,
+                            settings.providerConfig(key),
+                            quickDirection.source,
+                        )
                         result.text = answer?.takeIf { it.isNotBlank() } ?: getString(R.string.overlay_translate_empty_answer)
                     } catch (e: Exception) {
                         result.text = e.message ?: getString(R.string.overlay_translate_failed)
@@ -1131,7 +1163,7 @@ class OverlayService : Service() {
         val speak = design.ghostButton(getString(R.string.overlay_translate_speak), design.accentDeep) {
             val text = result.text?.toString().orEmpty()
             if (text.isNotBlank()) {
-                Speech.speak(this, text, settings.targetLanguage?.id ?: "ar")
+                Speech.speak(this, text, quickDirection.language?.id ?: "ar")
             }
         }
 
@@ -1143,7 +1175,7 @@ class OverlayService : Service() {
         buttons.addView(translate)
         buttons.addView(copy)
         buttons.addView(speak)
-        container.addView(
+        body.addView(
             buttons,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = design.dp(10f)
@@ -1164,6 +1196,8 @@ class OverlayService : Service() {
         }
         wm.addView(container, params)
         translatorContainer = container
+        translatorBody = body
+        pickerHost = picker
         translatorInput = input
         input.requestFocus()
         input.post {
@@ -1176,7 +1210,251 @@ class OverlayService : Service() {
         val container = translatorContainer ?: return
         translatorContainer = null
         translatorInput = null
+        translatorBody = null
+        pickerHost = null
+        sourceChipValue = null
+        targetChipValue = null
         runCatching { wm.removeView(container) }
+    }
+
+    // ---------------------------------------------------------------- direction
+
+    /** From and to, with the swap in between: the pair is changed here, never in the app. */
+    private fun directionRow(): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val (fromChip, fromValue) = directionChip(getString(R.string.overlay_from)) {
+            showDirectionPicker(forTarget = false)
+        }
+        sourceChipValue = fromValue
+        val swap = design.textView("⇄", 17f, design.accentDeep, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = design.card(999f, design.surfaceAlt, design.border)
+            contentDescription = getString(R.string.overlay_swap)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                val typedIsArabic = com.khaleejilens.domain.engine.ScriptDetector.hasArabic(
+                    translatorInput?.text?.toString().orEmpty(),
+                )
+                quickDirection = quickDirection.swapped(textIsArabic = typedIsArabic)
+                applyDirection()
+                saveDirection()
+            }
+        }
+        val (toChip, toValue) = directionChip(getString(R.string.overlay_to)) {
+            showDirectionPicker(forTarget = true)
+        }
+        targetChipValue = toValue
+
+        row.addView(fromChip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            swap,
+            LinearLayout.LayoutParams(design.dp(44f), design.dp(44f)).apply {
+                marginStart = design.dp(8f)
+                marginEnd = design.dp(8f)
+            },
+        )
+        row.addView(toChip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        applyDirection()
+        return row
+    }
+
+    private fun directionChip(caption: String, onClick: () -> Unit): Pair<LinearLayout, TextView> {
+        val chip = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = design.card(14f, design.surfaceAlt, design.border)
+            setPadding(design.dp(11f), design.dp(7f), design.dp(11f), design.dp(7f))
+            minimumHeight = design.dp(44f)
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        chip.addView(
+            design.textView(caption.uppercase(Locale.getDefault()), 9f, design.muted, bold = true).apply {
+                letterSpacing = 0.09f
+            },
+        )
+        val value = design.textView("", 12.5f, design.text, bold = true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, design.dp(2f), 0, 0)
+        }
+        chip.addView(value)
+        return chip to value
+    }
+
+    private fun applyDirection() {
+        sourceChipValue?.text = "${quickDirection.source.flag} ${quickDirection.source.label}"
+        targetChipValue?.text = "${quickDirection.targetFlag} ${quickDirection.targetLabel}"
+    }
+
+    private fun saveDirection() {
+        scope.launch {
+            settingsRepo.setDirection(quickDirection.source, quickDirection.language, quickDirection.dialect)
+        }
+    }
+
+    /** The list of sources or targets, shown inside the card so the app is never opened. */
+    private fun showDirectionPicker(forTarget: Boolean) {
+        val host = pickerHost ?: return
+        val body = translatorBody ?: return
+        host.removeAllViews()
+        body.visibility = View.GONE
+        host.visibility = View.VISIBLE
+        translatorInput?.clearFocus()
+        getSystemService(InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(host.windowToken, 0)
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = getString(
+            if (forTarget) R.string.overlay_pick_target_title else R.string.overlay_pick_source_title,
+        )
+        head.addView(
+            design.textView(title, 14f, design.text, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        head.addView(design.ghostButton(getString(R.string.overlay_pick_done), design.muted) {
+            closeDirectionPicker()
+        })
+        host.addView(head)
+
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (!forTarget) {
+            list.addView(
+                pickerRow(
+                    "🌐",
+                    getString(R.string.overlay_source_auto),
+                    null,
+                    quickDirection.source.kind == SourceLanguage.Kind.AUTO,
+                ) { chooseSource(SourceLanguage.AUTO) },
+            )
+            list.addView(
+                pickerRow(
+                    "🔤",
+                    getString(R.string.overlay_source_arabizi),
+                    null,
+                    quickDirection.source.kind == SourceLanguage.Kind.ARABIZI,
+                ) { chooseSource(SourceLanguage.ARABIZI) },
+            )
+        }
+
+        list.addView(pickerCaption(getString(R.string.overlay_pick_dialects)))
+        Dialect.entries.forEach { dialect ->
+            val selected = if (forTarget) {
+                quickDirection.language == null && quickDirection.dialect == dialect
+            } else {
+                quickDirection.source.id == SourceLanguage.of(dialect).id
+            }
+            list.addView(
+                pickerRow(dialect.flag, dialect.labelEn, dialect.region.labelEn, selected) {
+                    if (forTarget) chooseTarget(dialect) else chooseSource(SourceLanguage.of(dialect))
+                },
+            )
+        }
+
+        list.addView(pickerCaption(getString(R.string.overlay_pick_languages)))
+        Languages.all.forEach { language ->
+            val selected = if (forTarget) {
+                quickDirection.language?.id == language.id
+            } else {
+                quickDirection.source.id == SourceLanguage.of(language).id
+            }
+            list.addView(
+                pickerRow(language.flag, language.labelEn, language.native, selected) {
+                    if (forTarget) chooseTarget(language) else chooseSource(SourceLanguage.of(language))
+                },
+            )
+        }
+
+        val sheetHeight = minOf(design.dp(300f), screenHeight - design.dp(250f))
+            .coerceAtLeast(design.dp(160f))
+        val scroll = ScrollView(this).apply {
+            addView(list)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                sheetHeight,
+            ).apply { topMargin = design.dp(6f) }
+        }
+        host.addView(scroll)
+    }
+
+    private fun closeDirectionPicker() {
+        pickerHost?.removeAllViews()
+        pickerHost?.visibility = View.GONE
+        translatorBody?.visibility = View.VISIBLE
+        translatorInput?.requestFocus()
+    }
+
+    private fun chooseSource(value: SourceLanguage) {
+        quickDirection = quickDirection.from(value)
+        afterDirectionPick()
+    }
+
+    private fun chooseTarget(value: Dialect) {
+        quickDirection = quickDirection.toward(value)
+        afterDirectionPick()
+    }
+
+    private fun chooseTarget(value: Language) {
+        quickDirection = quickDirection.toward(value)
+        afterDirectionPick()
+    }
+
+    private fun afterDirectionPick() {
+        applyDirection()
+        saveDirection()
+        closeDirectionPicker()
+    }
+
+    private fun pickerCaption(value: String): TextView =
+        design.textView(value.uppercase(Locale.getDefault()), 9f, design.muted, bold = true).apply {
+            letterSpacing = 0.09f
+            setPadding(design.dp(10f), design.dp(12f), 0, design.dp(2f))
+        }
+
+    private fun pickerRow(
+        flag: String,
+        title: String,
+        subtitle: String?,
+        selected: Boolean,
+        onClick: () -> Unit,
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = design.dp(46f)
+            setPadding(design.dp(10f), design.dp(7f), design.dp(10f), design.dp(7f))
+            if (selected) background = design.card(12f, design.surfaceAlt, design.border)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        row.addView(
+            design.textView(flag, 15f, design.text),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = design.dp(10f)
+            },
+        )
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        column.addView(design.textView(title, 13.5f, if (selected) design.accentDeep else design.text, bold = selected))
+        subtitle?.takeIf { it.isNotBlank() && it != title }?.let {
+            column.addView(
+                design.textView(it, 10.5f, design.muted).apply { setPadding(0, design.dp(1f), 0, 0) },
+            )
+        }
+        row.addView(column)
+        if (selected) row.addView(design.textView("✓", 13f, design.accentDeep, bold = true))
+        return row
     }
 
     // ---------------------------------------------------------------- region

@@ -46,6 +46,16 @@
     <string name="overlay_translate_no_key">أضف مفتاح المزود من الإعدادات أولًا.</string>
     <string name="overlay_translate_failed">لم يستجب المزود.</string>
     <string name="overlay_translate_empty_answer">لم تصل ترجمة.</string>
+    <string name="overlay_from">من</string>
+    <string name="overlay_to">إلى</string>
+    <string name="overlay_swap">بدّل المصدر والهدف</string>
+    <string name="overlay_pick_source_title">الترجمة من</string>
+    <string name="overlay_pick_target_title">الترجمة إلى</string>
+    <string name="overlay_pick_done">تم</string>
+    <string name="overlay_pick_languages">اللغات</string>
+    <string name="overlay_pick_dialects">اللهجات</string>
+    <string name="overlay_source_auto">اكتشاف تلقائي</string>
+    <string name="overlay_source_arabizi">عربيزي</string>
     <string name="overlay_tile_copy">انسخ النتيجة</string>
     <string name="overlay_tile_open">افتح التطبيق</string>
     <string name="overlay_turn_off">أوقف فقاعة الترجمة</string>

@@ -43,6 +43,16 @@
     <string name="overlay_translate_no_key">Add your provider key in Settings first.</string>
     <string name="overlay_translate_failed">The provider did not answer.</string>
     <string name="overlay_translate_empty_answer">No translation came back.</string>
+    <string name="overlay_from">From</string>
+    <string name="overlay_to">Into</string>
+    <string name="overlay_swap">Swap source and target</string>
+    <string name="overlay_pick_source_title">Translate from</string>
+    <string name="overlay_pick_target_title">Translate into</string>
+    <string name="overlay_pick_done">Done</string>
+    <string name="overlay_pick_languages">Languages</string>
+    <string name="overlay_pick_dialects">Dialects</string>
+    <string name="overlay_source_auto">Auto-detect</string>
+    <string name="overlay_source_arabizi">Arabizi</string>
     <string name="overlay_tile_copy">Copy result</string>
     <string name="overlay_tile_open">Open app</string>
     <string name="overlay_turn_off">Turn off bubble overlay</string>

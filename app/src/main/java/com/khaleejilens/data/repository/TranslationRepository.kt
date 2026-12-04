@@ -16,6 +16,7 @@ import com.khaleejilens.domain.engine.ResultParser
 import com.khaleejilens.domain.engine.ScriptDetector
 import com.khaleejilens.domain.model.Correction
 import com.khaleejilens.domain.model.GlossaryHit
+import com.khaleejilens.domain.model.SourceLanguage
 import com.khaleejilens.domain.model.TranslationRequest
 import com.khaleejilens.domain.model.TranslationResult
 import kotlinx.coroutines.CancellationException
@@ -181,10 +182,12 @@ class TranslationRepository @Inject constructor(
         text: String,
         targetId: String,
         config: ProviderConfig,
+        source: SourceLanguage = SourceLanguage.AUTO,
     ): String? {
         val (dialect, language) = resolveTarget(targetId)
         val request = TranslationRequest(
             text = text,
+            source = source,
             target = dialect,
             targetLanguage = language,
             includeHarakat = false,
