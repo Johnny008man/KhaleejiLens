@@ -132,7 +132,6 @@ class OverlayService : Service() {
                     OverlayCommand.FullScreen -> captureAndTranslate(null)
                     OverlayCommand.SelectRegion -> showRegionSelector()
                     OverlayCommand.ToggleAuto -> toggleAuto()
-                    OverlayCommand.StartTranscript -> toggleTranscript()
                 }
             }
         }
@@ -150,14 +149,6 @@ class OverlayService : Service() {
         when (intent?.action) {
             ACTION_SHOW_BUBBLE -> {
                 if (Permissions.canDrawOverlays(this)) showBubble() else toastViaCard("Overlay permission is off.")
-            }
-            ACTION_START_TRANSCRIPT -> {
-                if (Permissions.canDrawOverlays(this)) {
-                    showBubble()
-                    startTranscript()
-                } else {
-                    toastViaCard(getString(R.string.overlay_permission_off))
-                }
             }
             ACTION_TURN_OFF_BUBBLE -> turnOffBubble()
             ACTION_STOP -> stopSelf()
@@ -355,9 +346,9 @@ class OverlayService : Service() {
             leftGlyph: LensGlyph,
             leftLabel: Int,
             leftAction: () -> Unit,
-            rightGlyph: LensGlyph,
-            rightLabel: Int,
-            rightAction: () -> Unit,
+            rightGlyph: LensGlyph? = null,
+            rightLabel: Int = 0,
+            rightAction: () -> Unit = {},
         ) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             row.addView(
@@ -367,13 +358,15 @@ class OverlayService : Service() {
                 },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
             )
-            row.addView(
-                design.iconTile(rightGlyph, getString(rightLabel)) {
-                    hidePanel()
-                    rightAction()
-                },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
-            )
+            if (rightGlyph != null) {
+                row.addView(
+                    design.iconTile(rightGlyph, getString(rightLabel)) {
+                        hidePanel()
+                        rightAction()
+                    },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                )
+            }
             panel.addView(row)
         }
 
@@ -386,20 +379,20 @@ class OverlayService : Service() {
             { if (ScreenFrames.running.value) showRegionSelector() else requestCapture(OverlayCommand.SelectRegion) },
         )
         tileRow(
-            LensGlyph.TRANSCRIPT,
-            R.string.overlay_tile_transcript,
-            { toggleTranscript() },
             LensGlyph.AUTO,
             R.string.overlay_tile_auto,
             { if (ScreenFrames.running.value) toggleAuto() else requestCapture(OverlayCommand.ToggleAuto) },
-        )
-        tileRow(
             LensGlyph.COPY,
             R.string.overlay_tile_copy,
             { copyLastResult() },
+        )
+        tileRow(
             LensGlyph.OPEN,
             R.string.overlay_tile_open,
             { openApp() },
+            null,
+            0,
+            {},
         )
 
         panel.addView(design.divider())
@@ -475,19 +468,6 @@ class OverlayService : Service() {
     }
 
     // ---------------------------------------------------------------- transcript
-
-    private fun toggleTranscript() {
-        if (transcriptJob?.isActive == true) {
-            stopTranscript()
-            toastViaCard(getString(R.string.transcript_stopped))
-            return
-        }
-        if (!ScreenFrames.running.value) {
-            requestCapture(OverlayCommand.StartTranscript)
-            return
-        }
-        startTranscript()
-    }
 
     private fun startTranscript() {
         if (transcriptJob?.isActive == true) return
@@ -774,12 +754,26 @@ class OverlayService : Service() {
 
         var grabX = 0
         var grabY = 0
+        var lastTapTime = 0L
+        var lastTapX = 0f
+        var lastTapY = 0f
+        val tapSlop = design.dp(28f).toFloat()
         val drag = View.OnTouchListener { _, event ->
             val current = transcriptParams
             val container = transcriptContainer
             if (current == null || container == null) return@OnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    val doubleTap = event.eventTime - lastTapTime <= 300 &&
+                        abs(event.rawX - lastTapX) <= tapSlop &&
+                        abs(event.rawY - lastTapY) <= tapSlop
+                    lastTapTime = if (doubleTap) 0L else event.eventTime
+                    lastTapX = event.rawX
+                    lastTapY = event.rawY
+                    if (doubleTap) {
+                        resetTranscriptSize()
+                        return@OnTouchListener true
+                    }
                     grabX = current.x - event.rawX.toInt()
                     grabY = current.y - event.rawY.toInt()
                     true
@@ -835,6 +829,22 @@ class OverlayService : Service() {
 
         wm.addView(card, params)
         renderTranscript()
+    }
+
+    private fun resetTranscriptSize() {
+        val container = transcriptContainer ?: return
+        val current = transcriptParams ?: return
+        val width = (screenWidth - design.dp(16f)).coerceAtLeast(design.dp(200f))
+        val height = min((screenHeight * 0.46f).toInt(), design.dp(360f))
+        transcriptWidth = -1
+        transcriptHeight = -1
+        current.width = width
+        current.height = height
+        current.x = ((screenWidth - width) / 2).coerceAtLeast(0)
+        current.y = current.y.coerceIn(0, (screenHeight - height).coerceAtLeast(0))
+        transcriptPosX = current.x
+        transcriptPosY = current.y
+        runCatching { wm.updateViewLayout(container, current) }
     }
 
     private fun scopeLabel(): String = getString(
@@ -1296,13 +1306,12 @@ class OverlayService : Service() {
         /** Polls whose motion is unioned, so a caption that blinks off does not move the strip. */
         private const val MOTION_WINDOW = 8
         const val ACTION_SHOW_BUBBLE = "com.khaleejilens.action.SHOW_BUBBLE"
-        const val ACTION_START_TRANSCRIPT = "com.khaleejilens.action.START_TRANSCRIPT"
         const val ACTION_TURN_OFF_BUBBLE = "com.khaleejilens.action.TURN_OFF_BUBBLE"
         const val ACTION_STOP = "com.khaleejilens.action.STOP_OVERLAY"
 
-        fun start(context: Context, transcript: Boolean = false) {
+        fun start(context: Context) {
             val intent = Intent(context, OverlayService::class.java)
-                .setAction(if (transcript) ACTION_START_TRANSCRIPT else ACTION_SHOW_BUBBLE)
+                .setAction(ACTION_SHOW_BUBBLE)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
@@ -1337,7 +1346,6 @@ sealed interface OverlayCommand {
     data object FullScreen : OverlayCommand
     data object SelectRegion : OverlayCommand
     data object ToggleAuto : OverlayCommand
-    data object StartTranscript : OverlayCommand
 }
 
 object OverlayCommands {

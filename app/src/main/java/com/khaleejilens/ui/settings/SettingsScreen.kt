@@ -601,56 +601,6 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(22.dp))
 
-                SectionLabel(stringResource(R.string.settings_transcript_title))
-                LensCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(palette.accentSoft),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Rounded.Subtitles, null, tint = palette.accentDeep, modifier = Modifier.size(19.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            stringResource(R.string.settings_transcript_note),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.textMuted,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    if (overlayGranted) {
-                        Button(
-                            onClick = {
-                                viewModel.setBubble(true)
-                                com.khaleejilens.overlay.OverlayService.start(context, transcript = true)
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.accent,
-                                contentColor = palette.onAccent,
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.settings_transcript_start), style = MaterialTheme.typography.titleSmall)
-                        }
-                    } else {
-                        Text(
-                            stringResource(R.string.settings_transcript_permission),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.warning,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(22.dp))
-
                 SectionLabel("Permissions")
                 LensCard {
                     PermissionRow(

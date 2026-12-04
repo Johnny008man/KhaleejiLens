@@ -55,8 +55,8 @@
     <string name="transcript_pending">Translating…</string>
     <string name="transcript_copy">Copy all</string>
     <string name="transcript_clear">Clear</string>
-    <string name="transcript_scope_subs">Reading: subtitles at the bottom · tap for the whole screen · drag the top bar to move, the corner to resize</string>
-    <string name="transcript_scope_whole">Reading: the whole screen · tap for subtitles only · drag the top bar to move, the corner to resize</string>
+    <string name="transcript_scope_subs">Reading: subtitles at the bottom · tap for the whole screen · drag to move, corner to resize, double-tap the bar for full size</string>
+    <string name="transcript_scope_whole">Reading: the whole screen · tap for subtitles only · drag to move, corner to resize, double-tap the bar for full size</string>
     <string name="transcript_resize">Resize the transcript card</string>
     <plurals name="transcript_lines">
         <item quantity="one">%1$d line · %2$s</item>
