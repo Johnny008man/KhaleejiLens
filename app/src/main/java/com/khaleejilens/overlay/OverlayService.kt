@@ -84,6 +84,7 @@ class OverlayService : Service() {
     private var regionParams: WindowManager.LayoutParams? = null
     private var settings: AppSettings = AppSettings()
     private var settingsLoaded = false
+    private var bubbleSetting: Boolean? = null
     private var translatorContainer: LinearLayout? = null
     private var translatorBody: LinearLayout? = null
     private var translatorInput: EditText? = null
@@ -135,7 +136,9 @@ class OverlayService : Service() {
                 settings = updated
                 val first = !settingsLoaded
                 settingsLoaded = true
-                if (!first) applyBubbleSetting(updated.bubbleEnabled)
+                val bubbleChanged = bubbleSetting != updated.bubbleEnabled
+                bubbleSetting = updated.bubbleEnabled
+                if (!first && bubbleChanged) applyBubbleSetting(updated.bubbleEnabled)
             }
         }
         scope.launch {
