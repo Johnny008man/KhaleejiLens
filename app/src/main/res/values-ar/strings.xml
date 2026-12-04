@@ -4,6 +4,7 @@
     <string name="accessibility_service_label">قارئ KhaleejiLens</string>
     <string name="accessibility_service_description">يقرأ خانة الكتابة التي تفتحها حتى تستطيع النقطة السحرية ترجمة رسالتك قبل إرسالها. KhaleejiLens يقرأ النص من الخانة التي تلمسها فقط ولا يحفظ ما تكتبه.</string>
     <string name="more_translations_title">ترجمات أخرى</string>
+    <string name="swap_direction">تبديل اللغة واللهجة</string>
     <plurals name="more_translations_ways">
         <item quantity="one">%d طريقة لقولها</item>
         <item quantity="two">طريقتان لقولها</item>
