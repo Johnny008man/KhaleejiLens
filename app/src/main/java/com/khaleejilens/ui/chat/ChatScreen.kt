@@ -26,11 +26,15 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +45,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,10 +56,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.khaleejilens.R
+import com.khaleejilens.data.provider.ProviderKind
 import com.khaleejilens.ui.components.ReadableWidth
 import com.khaleejilens.ui.theme.LensTheme
 
@@ -66,6 +75,7 @@ fun ChatScreen(vm: ChatViewModel = hiltViewModel()) {
         onSuggestion = vm::suggest,
         onClear = vm::clear,
         onDismissError = vm::dismissError,
+        onPickProvider = vm::chooseProvider,
     )
 }
 
@@ -77,6 +87,7 @@ fun ChatScreen(
     onSuggestion: (String) -> Unit,
     onClear: () -> Unit,
     onDismissError: () -> Unit,
+    onPickProvider: (ProviderKind) -> Unit = {},
 ) {
     val palette = LensTheme.palette
     val listState = rememberLazyListState()
@@ -95,10 +106,12 @@ fun ChatScreen(
                 .navigationBarsPadding(),
         ) {
             ChatHeader(
-                provider = state.settings.provider.label,
+                provider = state.settings.provider,
                 model = state.settings.model,
+                saved = state.settings.savedProviders,
                 canClear = state.lines.isNotEmpty(),
                 onClear = onClear,
+                onPickProvider = onPickProvider,
             )
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -174,8 +187,17 @@ fun ChatScreen(
 }
 
 @Composable
-private fun ChatHeader(provider: String, model: String, canClear: Boolean, onClear: () -> Unit) {
+private fun ChatHeader(
+    provider: ProviderKind,
+    model: String,
+    saved: Set<ProviderKind>,
+    canClear: Boolean,
+    onClear: () -> Unit,
+    onPickProvider: (ProviderKind) -> Unit,
+) {
     val palette = LensTheme.palette
+    var menu by remember { mutableStateOf(false) }
+    val switchable = saved.any { it != provider }
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -188,19 +210,51 @@ private fun ChatHeader(provider: String, model: String, canClear: Boolean, onCle
                 color = palette.textMuted,
             )
         }
-        Surface(color = palette.surfaceAlt, shape = RoundedCornerShape(50)) {
-            Row(
-                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        Box {
+            Surface(
+                color = palette.surfaceAlt,
+                shape = RoundedCornerShape(50),
+                onClick = { if (switchable) menu = true },
             ) {
-                Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(palette.success))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (model.isBlank()) provider else model,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.textMuted,
-                    maxLines = 1,
-                )
+                Row(
+                    Modifier.padding(start = 10.dp, end = if (switchable) 6.dp else 10.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(palette.success))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (model.isBlank()) provider.shortName else "${provider.shortName} · $model",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 168.dp),
+                    )
+                    if (switchable) {
+                        Icon(
+                            Icons.Rounded.ExpandMore,
+                            stringResource(R.string.chat_switch_ai),
+                            tint = palette.textMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                saved.sortedBy { it.shortName }.forEach { kind ->
+                    DropdownMenuItem(
+                        text = { Text(kind.shortName) },
+                        onClick = {
+                            menu = false
+                            onPickProvider(kind)
+                        },
+                        trailingIcon = if (kind == provider) {
+                            { Icon(Icons.Rounded.Check, null, tint = palette.accent) }
+                        } else {
+                            null
+                        },
+                    )
+                }
             }
         }
         if (canClear) {

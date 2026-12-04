@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.khaleejilens.data.provider.ChatTurn
 import com.khaleejilens.data.provider.ProviderException
+import com.khaleejilens.data.provider.ProviderKind
 import com.khaleejilens.data.repository.ChatRepository
 import com.khaleejilens.data.settings.AppSettings
 import com.khaleejilens.data.settings.SettingsRepository
@@ -79,6 +80,14 @@ class ChatViewModel @Inject constructor(
 
     fun dismissError() {
         _state.update { it.copy(error = null) }
+    }
+
+    /** Switching the company from inside the chat keeps the conversation; only the key changes. */
+    fun chooseProvider(kind: ProviderKind) {
+        if (kind == _state.value.settings.provider) return
+        viewModelScope.launch {
+            runCatching { settingsRepo.setProvider(kind) }
+        }
     }
 
     fun send(text: String = _state.value.input) {

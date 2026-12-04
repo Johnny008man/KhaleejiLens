@@ -103,4 +103,5 @@
     <string name="chat_need_key">أضف مفتاح API في الإعدادات لتتمكن المحادثة من الرد.</string>
     <string name="chat_copy">نسخ الرد</string>
     <string name="chat_dismiss">إغلاق</string>
+    <string name="chat_switch_ai">تبديل شركة الذكاء الاصطناعي</string>
 </resources>

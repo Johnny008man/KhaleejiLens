@@ -260,6 +260,9 @@ enum class ProviderKind(
         requiresBaseUrl = true,
     );
 
+    /** "Gemini (Google AI Studio)" -> "Gemini", for chips that must stay one line. */
+    val shortName: String get() = label.substringBefore(" (")
+
     val starterModels: List<String> get() = (suggestedModels + defaultModel).distinct()
 
     /** Whether a key can be used without adding billing first. */
