@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -15,6 +14,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import com.khaleejilens.domain.model.Dialect
 import com.khaleejilens.domain.model.Domain
 import com.khaleejilens.domain.engine.ChatMode
+import com.khaleejilens.domain.engine.TranslationAccuracy
 import com.khaleejilens.domain.model.Gender
 import com.khaleejilens.domain.model.Language
 import com.khaleejilens.domain.model.Languages
@@ -49,8 +49,7 @@ class SettingsRepository @Inject constructor(
         /** Global model/endpoint written by builds before 1.0.6; moved into the selected provider once. */
         val LEGACY_MODEL = stringPreferencesKey("model")
         val LEGACY_BASE_URL = stringPreferencesKey("base_url")
-        val TEMPERATURE = doublePreferencesKey("temperature")
-        val MAX_TOKENS = intPreferencesKey("max_tokens")
+        val ACCURACY = stringPreferencesKey("translation_accuracy")
         val BUBBLE = booleanPreferencesKey("bubble_enabled")
         val MAGIC_DOT = booleanPreferencesKey("magic_dot_enabled")
         val SCOPE = stringPreferencesKey("screen_scope")
@@ -102,11 +101,10 @@ class SettingsRepository @Inject constructor(
             register = Register.fromId(prefs[Keys.REGISTER]),
             domain = Domain.fromId(prefs[Keys.DOMAIN]),
             includeHarakat = prefs[Keys.HARAKAT] ?: true,
+            accuracy = TranslationAccuracy.fromId(prefs[Keys.ACCURACY]),
             provider = provider,
             model = ProviderProfiles.inherit(prefs[Keys.model(provider)], prefs[Keys.LEGACY_MODEL]),
             baseUrl = ProviderProfiles.inherit(prefs[Keys.baseUrl(provider)], prefs[Keys.LEGACY_BASE_URL]),
-            temperature = prefs[Keys.TEMPERATURE] ?: 0.3,
-            maxTokens = prefs[Keys.MAX_TOKENS] ?: 2048,
             hasKey = !prefs[Keys.key(provider)].isNullOrBlank(),
             savedProviders = ProviderKind.entries.filter { !prefs[Keys.key(it)].isNullOrBlank() }.toSet(),
             bubbleEnabled = prefs[Keys.BUBBLE] ?: false,
@@ -149,6 +147,7 @@ class SettingsRepository @Inject constructor(
     suspend fun setRegister(value: Register) = put(Keys.REGISTER, value.id)
     suspend fun setDomain(value: Domain) = put(Keys.DOMAIN, value.id)
     suspend fun setHarakat(value: Boolean) = put(Keys.HARAKAT, value)
+    suspend fun setAccuracy(value: TranslationAccuracy) = put(Keys.ACCURACY, value.id)
     suspend fun setProvider(value: ProviderKind) = put(Keys.PROVIDER, value.id)
 
     /** The model belongs to one company; switching provider keeps the other companies' choices. */
@@ -156,8 +155,6 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setBaseUrl(value: String) = putForProvider(Keys::baseUrl, value)
 
-    suspend fun setTemperature(value: Double) = put(Keys.TEMPERATURE, value)
-    suspend fun setMaxTokens(value: Int) = put(Keys.MAX_TOKENS, value)
     suspend fun setBubble(value: Boolean) = put(Keys.BUBBLE, value)
     suspend fun setMagicDot(value: Boolean) = put(Keys.MAGIC_DOT, value)
     suspend fun setScreenScope(value: ScreenScope) = put(Keys.SCOPE, value.id)

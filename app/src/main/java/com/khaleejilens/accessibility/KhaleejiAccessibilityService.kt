@@ -161,7 +161,7 @@ class KhaleejiAccessibilityService : AccessibilityService() {
             }
             showBubble(loading = true, text = "Translating…")
             val translated = try {
-                translations.translateTextInline(text, settings.targetDialect.id, settings.providerConfig(key))
+                translations.translateTextInline(text, settings.targetDialect.id, settings.providerConfig(key), accuracy = settings.accuracy)
             } catch (e: Exception) {
                 dismissResult()
                 Toast.makeText(this@KhaleejiAccessibilityService, e.message ?: "Translation failed.", Toast.LENGTH_LONG).show()

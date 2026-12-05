@@ -94,6 +94,7 @@ import com.khaleejilens.data.provider.ProviderAccess
 import com.khaleejilens.data.provider.ProviderKind
 import com.khaleejilens.data.settings.ScreenScope
 import com.khaleejilens.data.settings.ThemeMode
+import com.khaleejilens.domain.engine.TranslationAccuracy
 import com.khaleejilens.domain.model.Dialect
 import com.khaleejilens.domain.model.Domain
 import com.khaleejilens.domain.model.Gender
@@ -463,6 +464,16 @@ fun SettingsScreen(
 
                 SectionLabel("Defaults for new translations")
                 LensCard {
+                    Text("Translation accuracy", style = MaterialTheme.typography.labelMedium, color = palette.textMuted)
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TranslationAccuracy.entries.forEach {
+                            Chip(it.label, ui.settings.accuracy == it, { viewModel.setAccuracy(it) })
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(ui.settings.accuracy.note, style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
+                    Spacer(Modifier.height(14.dp))
                     DialectSelector(selected = ui.settings.targetDialect, onSelected = viewModel::setTarget)
                     Spacer(Modifier.height(14.dp))
                     Text("Speaker", style = MaterialTheme.typography.labelMedium, color = palette.textMuted)

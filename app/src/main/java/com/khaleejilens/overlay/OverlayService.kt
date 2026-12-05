@@ -1140,6 +1140,7 @@ class OverlayService : Service() {
                             quickDirection.targetKey,
                             settings.providerConfig(key),
                             quickDirection.source,
+                            settings.accuracy,
                         )
                         result.text = answer?.takeIf { it.isNotBlank() } ?: getString(R.string.overlay_translate_empty_answer)
                     } catch (e: Exception) {

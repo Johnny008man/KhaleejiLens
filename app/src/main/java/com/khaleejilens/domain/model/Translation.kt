@@ -1,5 +1,6 @@
 package com.khaleejilens.domain.model
 
+import com.khaleejilens.domain.engine.TranslationAccuracy
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -12,6 +13,7 @@ data class TranslationRequest(
     val register: Register = Register.CASUAL,
     val domain: Domain = Domain.GENERAL,
     val includeHarakat: Boolean = true,
+    val accuracy: TranslationAccuracy = TranslationAccuracy.BALANCED,
 ) {
     val targetKey: String get() = targetLanguage?.key ?: target.id
 }

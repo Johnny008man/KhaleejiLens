@@ -15,6 +15,7 @@ import com.khaleejilens.data.settings.AppSettings
 import com.khaleejilens.data.settings.ScreenScope
 import com.khaleejilens.data.settings.SettingsRepository
 import com.khaleejilens.data.settings.ThemeMode
+import com.khaleejilens.domain.engine.TranslationAccuracy
 import com.khaleejilens.domain.model.Dialect
 import com.khaleejilens.domain.model.Domain
 import com.khaleejilens.domain.model.Gender
@@ -285,6 +286,7 @@ class SettingsViewModel @Inject constructor(
     fun setRegister(register: Register) = viewModelScope.launch { settingsRepo.setRegister(register) }
     fun setDomain(domain: Domain) = viewModelScope.launch { settingsRepo.setDomain(domain) }
     fun setHarakat(value: Boolean) = viewModelScope.launch { settingsRepo.setHarakat(value) }
+    fun setAccuracy(value: TranslationAccuracy) = viewModelScope.launch { settingsRepo.setAccuracy(value) }
     fun setTheme(mode: ThemeMode) = viewModelScope.launch { settingsRepo.setThemeMode(mode) }
     fun setScope(scope: ScreenScope) = viewModelScope.launch { settingsRepo.setScreenScope(scope) }
     fun setOpacity(value: Float) = viewModelScope.launch { settingsRepo.setOverlayOpacity(value) }

@@ -9,6 +9,7 @@ import com.khaleejilens.domain.model.Language
 import com.khaleejilens.domain.model.Register
 import com.khaleejilens.domain.model.SourceLanguage
 import com.khaleejilens.domain.model.TranslationRequest
+import com.khaleejilens.domain.model.TranslationResult
 
 object PromptBuilder {
 
@@ -42,6 +43,14 @@ object PromptBuilder {
   "replies": [{"text": "what the other person says back", "arabizi": "romanisation of that reply when useful", "note": "what it means and when you use it"}],
   "grammarNotes": [{"title": "short title", "detail": "one or two sentences on a structure that changed in translation"}],
   "warnings": ["anything the reader should know, including ambiguous readings you resolved"]
+}"""
+
+    const val REVIEW_SCHEMA = """{
+  "primary": "the checked dialect line, corrected if it was wrong",
+  "harakat": "the same line with harakat, or an empty string",
+  "arabizi": "the same line in Arabizi, or an empty string",
+  "confidence": "high, medium or low",
+  "issues": ["one short English sentence per thing you fixed; empty when nothing changed"]
 }"""
 
     fun system(
@@ -155,9 +164,21 @@ object PromptBuilder {
         }
 
         sb.appendLine()
+        appendAccuracy(sb, request.accuracy)
         sb.appendLine("JSON SCHEMA:")
         sb.appendLine(JSON_SCHEMA)
         return sb.toString()
+    }
+
+    /**
+     * The accuracy choice is written last so it overrides any count stated in the rules above:
+     * FAST trims the answer, ACCURATE widens it, BALANCED adds nothing.
+     */
+    private fun appendAccuracy(sb: StringBuilder, accuracy: TranslationAccuracy) {
+        if (accuracy.promptRule.isBlank()) return
+        sb.appendLine()
+        sb.appendLine(accuracy.promptRule)
+        sb.appendLine("Where that conflicts with a count above, this line wins.")
     }
 
     /**
@@ -212,8 +233,30 @@ object PromptBuilder {
         sb.appendLine("11. Confidence is high only when the meaning and the target wording are both certain. Use medium for idioms, cultural references and ambiguous grammar. Use low for fragments or damaged text.")
         sb.appendLine("12. Return exactly one JSON object that matches the schema. No markdown fences, no prose before or after it.")
         sb.appendLine()
+        appendAccuracy(sb, request.accuracy)
         sb.appendLine("JSON SCHEMA:")
         sb.appendLine(WORLD_SCHEMA)
+        return sb.toString()
+    }
+
+    /**
+     * Second pass for [TranslationAccuracy.ACCURATE]: the same system prompt goes back with the
+     * first answer, and the model either confirms it or returns the corrected line.
+     */
+    fun reviewUser(request: TranslationRequest, first: TranslationResult): String {
+        val sb = StringBuilder(1024)
+        sb.appendLine("REVIEW PASS. You already translated this text; the answer is not shown until you have checked it.")
+        sb.appendLine("Source text: \"${request.text.trim()}\"")
+        sb.appendLine("Target: ${request.targetKey}, ${request.register.label.lowercase()} register, speaker ${request.gender.label.lowercase()}.")
+        sb.appendLine("Your first answer:")
+        sb.appendLine("primary: ${first.primary}")
+        first.harakat?.takeIf { it.isNotBlank() }?.let { sb.appendLine("harakat: $it") }
+        first.arabizi?.takeIf { it.isNotBlank() }?.let { sb.appendLine("arabizi: $it") }
+        sb.appendLine("confidence: ${first.confidence}")
+        sb.appendLine()
+        sb.appendLine("Check it against the rules above: gender and number agreement, the right particle and preposition, the dialect (no MSA or Egyptian form), and that names, numbers and emphasis were kept. If it is already right, repeat it unchanged.")
+        sb.appendLine("Return exactly one JSON object, no prose and no fences:")
+        sb.appendLine(REVIEW_SCHEMA)
         return sb.toString()
     }
 

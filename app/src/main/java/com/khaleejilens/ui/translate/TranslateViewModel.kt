@@ -196,6 +196,7 @@ class TranslateViewModel @Inject constructor(
                 register = settings.register,
                 domain = settings.domain,
                 includeHarakat = settings.includeHarakat,
+                accuracy = settings.accuracy,
             )
             try {
                 val result = translations.translate(

@@ -9,6 +9,7 @@ import com.khaleejilens.domain.model.SourceLanguage
 import com.khaleejilens.data.provider.ProviderConfig
 import com.khaleejilens.data.provider.ProviderKind
 import com.khaleejilens.domain.engine.ChatMode
+import com.khaleejilens.domain.engine.TranslationAccuracy
 
 enum class ScreenScope(val id: String, val label: String) {
     FULL("full", "Whole screen"),
@@ -38,11 +39,11 @@ data class AppSettings(
     val register: Register = Register.CASUAL,
     val domain: Domain = Domain.GENERAL,
     val includeHarakat: Boolean = true,
+    /** Fast, balanced or most accurate: drives the request budget and the prompt packing. */
+    val accuracy: TranslationAccuracy = TranslationAccuracy.BALANCED,
     val provider: ProviderKind = ProviderKind.ANTHROPIC,
     val model: String = "",
     val baseUrl: String = "",
-    val temperature: Double = 0.3,
-    val maxTokens: Int = 2048,
     val hasKey: Boolean = false,
     /** Every company with a key already encrypted on this device, so switching keeps it. */
     val savedProviders: Set<ProviderKind> = emptySet(),
@@ -72,12 +73,21 @@ data class AppSettings(
     fun withDialect(dialect: Dialect): AppSettings = copy(targetDialect = dialect, targetLanguage = null)
     fun withLanguage(language: Language): AppSettings = copy(targetLanguage = language)
 
+    /** Translation budget: [accuracy] decides temperature, token ceiling and prompt packing. */
     fun providerConfig(apiKey: String): ProviderConfig = ProviderConfig(
         kind = provider,
         apiKey = apiKey,
         baseUrl = baseUrl,
         model = model,
-        temperature = temperature,
-        maxTokens = maxTokens,
+        temperature = accuracy.temperature,
+        maxTokens = accuracy.maxTokens,
+    )
+
+    /** Chat is not affected by the translation accuracy setting: it keeps the roomy defaults. */
+    fun chatConfig(apiKey: String): ProviderConfig = ProviderConfig(
+        kind = provider,
+        apiKey = apiKey,
+        baseUrl = baseUrl,
+        model = model,
     )
 }

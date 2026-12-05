@@ -84,7 +84,7 @@ class ChatRepository @Inject constructor(
         if (key.isBlank()) {
             throw ProviderException("Add an API key in Settings, then the chat can answer.")
         }
-        val config = current.providerConfig(key)
+        val config = current.chatConfig(key)
         return try {
             providers.chat(config, system, history)
         } catch (e: CancellationException) {

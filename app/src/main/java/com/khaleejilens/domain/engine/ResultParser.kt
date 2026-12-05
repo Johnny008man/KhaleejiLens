@@ -235,6 +235,26 @@ object ResultParser {
         return out
     }
 
+    /**
+     * The second (review) pass answers a smaller schema than a translation: a corrected line,
+     * its optional harakat/arabizi, a confidence and the issues that were fixed.
+     */
+    fun parseReview(raw: String): ReviewFix? {
+        val obj = extractJsonObject(raw) ?: return null
+        val primary = obj.string("primary").orEmpty().ifBlank { obj.string("translation").orEmpty() }.trim()
+        if (primary.isBlank()) return null
+        val issues = obj.array("issues").mapNotNull { element ->
+            element.stringOrNull()?.trim()?.takeIf { it.isNotBlank() }
+        }
+        return ReviewFix(
+            primary = primary,
+            harakat = obj.string("harakat")?.trim()?.takeIf { it.isNotBlank() },
+            arabizi = obj.string("arabizi")?.trim()?.takeIf { it.isNotBlank() },
+            confidence = obj.string("confidence")?.trim()?.lowercase()?.takeIf { it in setOf("high", "medium", "low") },
+            issues = issues.take(5),
+        )
+    }
+
     /** Last-resort when the model returned plain text instead of JSON. */
     private fun fallback(raw: String, request: TranslationRequest, model: String, elapsedMs: Long): TranslationResult? {
         val text = raw.trim()
@@ -290,3 +310,12 @@ object ResultParser {
         null
     }
 }
+
+/** What the [TranslationAccuracy.ACCURATE] review pass returned. */
+data class ReviewFix(
+    val primary: String,
+    val harakat: String?,
+    val arabizi: String?,
+    val confidence: String?,
+    val issues: List<String>,
+)

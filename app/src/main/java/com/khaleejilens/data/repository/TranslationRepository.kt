@@ -76,9 +76,47 @@ class TranslationRepository @Inject constructor(
             targetDialect = request.targetKey,
             detectedSourceDialect = result.detectedSourceDialect,
             harakat = result.harakat.takeIf { request.includeHarakat },
-        )
+        ).let { if (request.accuracy.reviewsAnswer) reviewed(request, config, system, it) else it }
         persist(hydrated)
         return hydrated
+    }
+
+    /**
+     * [TranslationAccuracy.ACCURATE] second pass: the same rules go back with the first answer and
+     * the model either confirms it or returns the corrected line. A failed review never loses the
+     * translation — the first answer is returned untouched.
+     */
+    private suspend fun reviewed(
+        request: TranslationRequest,
+        config: ProviderConfig,
+        system: String,
+        first: TranslationResult,
+    ): TranslationResult {
+        val user = PromptBuilder.reviewUser(request, first)
+        val raw = try {
+            providers.providerFor(config.kind)
+                .complete(config.copy(temperature = 0.0, maxTokens = 1200), system, user)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return first
+        }
+        val fix = ResultParser.parseReview(raw) ?: return first
+        val corrected = fix.primary.trim()
+        if (corrected.isBlank()) return first
+        val changed = corrected != first.primary.trim()
+        val note = if (changed) {
+            "Most accurate mode: the review pass corrected the first answer."
+        } else {
+            "Most accurate mode: a second pass re-checked this answer."
+        }
+        return first.copy(
+            primary = if (changed) corrected else first.primary,
+            harakat = fix.harakat.takeIf { request.includeHarakat } ?: first.harakat,
+            arabizi = fix.arabizi?.takeIf { it.isNotBlank() } ?: first.arabizi,
+            confidence = fix.confidence ?: first.confidence,
+            warnings = (first.warnings + note + fix.issues).distinct(),
+        )
     }
 
     suspend fun translateScreen(
@@ -183,6 +221,8 @@ class TranslationRepository @Inject constructor(
         targetId: String,
         config: ProviderConfig,
         source: SourceLanguage = SourceLanguage.AUTO,
+        accuracy: com.khaleejilens.domain.engine.TranslationAccuracy =
+            com.khaleejilens.domain.engine.TranslationAccuracy.BALANCED,
     ): String? {
         val (dialect, language) = resolveTarget(targetId)
         val request = TranslationRequest(
@@ -191,6 +231,7 @@ class TranslationRepository @Inject constructor(
             target = dialect,
             targetLanguage = language,
             includeHarakat = false,
+            accuracy = accuracy,
         )
         val glossary = com.khaleejilens.data.glossary.Glossary.forText(text, dialect.id, 12)
         val result = try {
