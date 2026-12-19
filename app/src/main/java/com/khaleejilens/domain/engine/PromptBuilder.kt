@@ -22,7 +22,7 @@ object PromptBuilder {
   "confidence": "high | medium | low",
   "registerFit": "one short sentence on whether the register fits",
   "detectedSourceDialect": "najdi | hejazi | sharqiya | janubi | emirati | emirati_bedouin | kuwaiti | qatari | bahraini | bahrani | omani | dhofari | msa | english | unknown",
-  "words": [{"word": "surface form", "arabizi": "transliteration", "meaning": "English meaning", "pos": "noun|verb|adjective|particle|phrase|preposition", "preposition": "required preposition if the verb needs one, else null", "note": "nuance or null"}],
+  "words": [{"word": "surface form", "arabizi": "transliteration", "meaning": "English meaning", "pos": "noun|verb|adjective|particle|phrase|preposition", "preposition": "required preposition if the verb needs one, with its English meaning (e.g. في = in / about), else null", "note": "nuance or null"}],
   "regionalAlternatives": [{"dialect": "kuwaiti", "text": "how another Gulf variety says it"}],
   "alternatives": [{"text": "the whole line said another way", "arabizi": "that line in arabizi", "tier": "standard | local | polite | pro | slang | classic | formal", "note": "who you say it to, in a few words"}],
   "replies": [{"text": "what the other person says back", "arabizi": "that reply in arabizi", "note": "what it means and when you use it"}],
@@ -38,7 +38,7 @@ object PromptBuilder {
   "literal": "a word-for-word literal gloss in English, when it adds information",
   "confidence": "high | medium | low",
   "registerFit": "one short sentence on whether the register fits",
-  "words": [{"word": "target-language surface form", "arabizi": "romanisation if useful", "meaning": "English meaning", "pos": "noun|verb|adjective|particle|phrase", "preposition": null, "note": "nuance or null"}],
+  "words": [{"word": "target-language surface form", "arabizi": "romanisation if useful", "meaning": "English meaning", "pos": "noun|verb|adjective|particle|phrase|preposition", "preposition": "required preposition if needed, with its English meaning (e.g. في = in / about), else null", "note": "nuance or null"}],
   "alternatives": [{"text": "the whole line said another way", "arabizi": "romanisation of that line when useful", "tier": "standard | polite | pro | slang | formal | classic", "note": "who you say it to, in a few words"}],
   "replies": [{"text": "what the other person says back", "arabizi": "romanisation of that reply when useful", "note": "what it means and when you use it"}],
   "grammarNotes": [{"title": "short title", "detail": "one or two sentences on a structure that changed in translation"}],
@@ -141,7 +141,13 @@ object PromptBuilder {
             "11. Confidence is high only when the source is unambiguous, the dialect form is certain and no regional split exists. " +
                 "Use medium when two Gulf varieties would phrase it differently. Use low when the input is fragmentary, OCR-damaged or ambiguous.",
         )
-        sb.appendLine("12. Return exactly one JSON object that matches the schema. No markdown fences, no prose before or after it.")
+        sb.appendLine(
+            "12. WORD BREAKDOWN: in the words array, list every word including prepositions — standalone prepositions " +
+                "(في، من، على، إلى، عن، مع، بين، تحت، فوق، قبل، بعد، بدون، عند، منذ، حتى) and attached prefixes " +
+                "(بـ، لـ، كـ، و، ف) split from their word — each with its English meaning in meaning and pos preposition " +
+                "(e.g. word في, meaning in / about, pos preposition).",
+        )
+        sb.appendLine("13. Return exactly one JSON object that matches the schema. No markdown fences, no prose before or after it.")
 
         if (glossary.isNotEmpty()) {
             sb.appendLine()
@@ -231,7 +237,11 @@ object PromptBuilder {
                 "a greeting is itself a fixed formula, so do not invent one. For anything else return \"replies\": [].",
         )
         sb.appendLine("11. Confidence is high only when the meaning and the target wording are both certain. Use medium for idioms, cultural references and ambiguous grammar. Use low for fragments or damaged text.")
-        sb.appendLine("12. Return exactly one JSON object that matches the schema. No markdown fences, no prose before or after it.")
+        sb.appendLine(
+            "12. WORD BREAKDOWN: in the words array, list every word including prepositions and attached prefixes, " +
+                "each with its English meaning in meaning and pos preposition (e.g. word في, meaning in / about, pos preposition).",
+        )
+        sb.appendLine("13. Return exactly one JSON object that matches the schema. No markdown fences, no prose before or after it.")
         sb.appendLine()
         appendAccuracy(sb, request.accuracy)
         sb.appendLine("JSON SCHEMA:")

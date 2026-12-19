@@ -52,7 +52,7 @@ class TranslationAccuracyTest {
         assertFalse(balanced.contains("TOKEN BUDGET"))
         assertTrue("the accuracy line must override the earlier counts", fast.contains("this line wins"))
         assertTrue("fast trims the word breakdown", fast.contains("at most 3 entries"))
-        assertTrue("accurate widens the breakdown", accurate.contains("every content word"))
+        assertTrue("accurate widens the breakdown", accurate.contains("including prepositions with their English meanings"))
     }
 
     @Test

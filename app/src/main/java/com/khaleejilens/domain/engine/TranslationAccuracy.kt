@@ -50,10 +50,10 @@ enum class TranslationAccuracy(
                     "Leave \"regionalAlternatives\", \"replies\", \"falseFriends\" and \"grammarNotes\" empty."
             BALANCED -> ""
             ACCURATE ->
-                "TOKEN BUDGET — MOST ACCURATE: work in full. Break down every content word, give 4 to 6 alternatives " +
-                    "covering the tiers, regional alternatives for other Gulf varieties, false friends and grammar notes. " +
-                    "Before answering, re-check gender and number agreement, the right preposition, and that no MSA or " +
-                    "Egyptian form slipped into the dialect line."
+                "TOKEN BUDGET — MOST ACCURATE: work in full. Break down every word, including prepositions with their " +
+                    "English meanings, give 4 to 6 alternatives covering the tiers, regional alternatives for other Gulf " +
+                    "varieties, false friends and grammar notes. Before answering, re-check gender and number agreement, " +
+                    "the right preposition and its meaning, and that no MSA or Egyptian form slipped into the dialect line."
         }
 
     companion object {

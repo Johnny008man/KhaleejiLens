@@ -918,7 +918,7 @@ private fun WordLedger(
                     )
                     word.preposition?.let {
                         Text(
-                            "takes $it",
+                            "takes ${PrepositionMeanings.withMeaning(it)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.warning,
                         )
